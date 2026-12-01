@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../data/booking_storage.dart';
 import '../models/booking_model.dart';
+import 'auth_service.dart';
 
 /// Represents a genuine, verified customer review tied to a completed booking.
 class ServiceReview {
@@ -79,7 +81,7 @@ class ReviewSummary {
 /// Central Dynamic Ratings & Review Service.
 /// Strictly enforces:
 /// 1. Zero fake, seed, or hardcoded ratings.
-/// 2. Only authenticated customers with COMPLETED bookings can rate.
+/// 2. Only authorized customers with COMPLETED bookings can rate.
 /// 3. Prevents duplicate ratings for the same booking.
 /// 4. Synchronizes genuine ratings to Supabase cloud and device storage.
 class RatingsService extends ChangeNotifier {
@@ -88,7 +90,7 @@ class RatingsService extends ChangeNotifier {
   RatingsService._internal();
 
   static const String _storageKey = 'mopster_genuine_customer_reviews_v1';
-  static const String _reviewTagPrefix = '[MOPSTER_REVIEW:';
+  static const String _reviewTagPrefix = BookingModel.reviewTagPrefix;
 
   final List<ServiceReview> _reviews = [];
   bool _isInitialized = false;
@@ -96,7 +98,7 @@ class RatingsService extends ChangeNotifier {
   List<ServiceReview> get allReviews => List.unmodifiable(_reviews);
   bool get isInitialized => _isInitialized;
 
-  /// Initialize and load saved genuine reviews from disk
+  /// Initialize and load saved genuine reviews from disk and optional cloud table
   Future<void> init() async {
     if (_isInitialized) return;
 
@@ -118,6 +120,56 @@ class RatingsService extends ChangeNotifier {
 
     _isInitialized = true;
     notifyListeners();
+
+    // Non-blocking sync from `service_reviews` if migrated in Supabase
+    refreshReviewsFromCloud();
+  }
+
+  /// Attempt to load public genuine reviews from `service_reviews` table if deployed
+  Future<void> refreshReviewsFromCloud() async {
+    try {
+      final supabase = Supabase.instance.client;
+      final res = await supabase
+          .from('service_reviews')
+          .select()
+          .order('created_at', ascending: false);
+
+      final list = res as List<dynamic>;
+      bool added = false;
+      for (final row in list) {
+        if (row is Map<String, dynamic>) {
+          final bId = row['booking_id']?.toString() ?? '';
+          if (bId.isEmpty || hasReviewedBooking(bId)) continue;
+          final ratingNum = (row['rating'] as num?)?.toDouble();
+          if (ratingNum == null) continue;
+          _reviews.add(
+            ServiceReview(
+              id: row['id']?.toString() ?? 'REV-$bId',
+              bookingId: bId,
+              serviceId: row['service_id']?.toString() ?? '',
+              serviceTitle: row['service_title']?.toString() ?? '',
+              customerId: row['customer_id']?.toString(),
+              customerName:
+                  row['customer_name']?.toString() ?? 'Verified Customer',
+              customerPhone: '',
+              rating: ratingNum.clamp(1.0, 5.0),
+              comment: row['comment']?.toString() ?? '',
+              createdAt: row['created_at'] != null
+                  ? DateTime.tryParse(row['created_at'].toString()) ??
+                      DateTime.now()
+                  : DateTime.now(),
+            ),
+          );
+          added = true;
+        }
+      }
+      if (added) {
+        await _persistToDisk();
+        notifyListeners();
+      }
+    } catch (_) {
+      // Table may not exist yet before migration; embedded booking reviews handle sync seamlessly.
+    }
   }
 
   /// Whether a booking has already received a genuine customer rating
@@ -142,7 +194,8 @@ class RatingsService extends ChangeNotifier {
   /// If no genuine customer reviews have been submitted yet, averageRating is null and totalReviews is 0.
   ReviewSummary getSummaryForService(String serviceId) {
     final serviceReviews = _reviews
-        .where((r) => r.serviceId.trim().toLowerCase() == serviceId.trim().toLowerCase())
+        .where(
+            (r) => r.serviceId.trim().toLowerCase() == serviceId.trim().toLowerCase())
         .toList();
 
     if (serviceReviews.isEmpty) {
@@ -163,9 +216,34 @@ class RatingsService extends ChangeNotifier {
     );
   }
 
+  /// Check whether the current user/session is authorized to review this booking.
+  bool isAuthorizedToRate(BookingModel booking) {
+    final auth = AuthService();
+    final storage = BookingStorage();
+
+    if (auth.isLoggedIn &&
+        booking.customerId != null &&
+        booking.customerId!.isNotEmpty &&
+        auth.currentUserId.isNotEmpty &&
+        booking.customerId != auth.currentUserId) {
+      return false;
+    }
+
+    final activePhone = BookingStorage.normalizePhone(storage.customerPhone);
+    final bookingPhone = BookingStorage.normalizePhone(booking.customerPhone);
+    if (activePhone.isNotEmpty &&
+        bookingPhone.isNotEmpty &&
+        activePhone != bookingPhone) {
+      return false;
+    }
+
+    return true;
+  }
+
   /// Submit a genuine customer rating for a completed booking.
   /// Validates:
   /// - Booking status is Completed
+  /// - Customer is authorized to rate this booking
   /// - Booking has not been reviewed before
   /// - Rating is within 1.0 to 5.0
   Future<bool> submitReview({
@@ -175,17 +253,26 @@ class RatingsService extends ChangeNotifier {
   }) async {
     // 1. Strict validation: Only completed bookings can be rated
     if (!booking.isCompleted) {
-      debugPrint('Validation failed: Cannot rate an incomplete booking (${booking.bookingStatus})');
+      debugPrint(
+          'Validation failed: Cannot rate an incomplete booking (${booking.bookingStatus})');
       return false;
     }
 
-    // 2. Prevent duplicate ratings for the same booking
+    // 2. Authorization validation: Only the booking owner can rate
+    if (!isAuthorizedToRate(booking)) {
+      debugPrint(
+          'Authorization failed: Active customer does not own booking ${booking.id}');
+      return false;
+    }
+
+    // 3. Prevent duplicate ratings for the same booking
     if (hasReviewedBooking(booking.id)) {
-      debugPrint('Validation failed: Booking ${booking.id} has already been reviewed');
+      debugPrint(
+          'Validation failed: Booking ${booking.id} has already been reviewed');
       return false;
     }
 
-    // 3. Constrain rating to 1.0 - 5.0
+    // 4. Constrain rating to 1.0 - 5.0
     final clampedRating = rating.clamp(1.0, 5.0);
 
     final newReview = ServiceReview(
@@ -194,24 +281,31 @@ class RatingsService extends ChangeNotifier {
       serviceId: booking.serviceId,
       serviceTitle: booking.serviceTitle,
       customerId: booking.customerId,
-      customerName: booking.customerName.isNotEmpty ? booking.customerName : 'Dhule Resident',
+      customerName: booking.customerName.isNotEmpty
+          ? booking.customerName
+          : 'Verified Customer',
       customerPhone: booking.customerPhone,
       rating: clampedRating,
       comment: comment.trim(),
       createdAt: DateTime.now(),
     );
 
-    // 4. Save review locally
+    // 5. Save review locally
     _reviews.add(newReview);
     await _persistToDisk();
     notifyListeners();
 
-    // 5. Synchronize review to Supabase Cloud Database
+    // 6. Synchronize review to Supabase Cloud Database
     try {
       final supabase = Supabase.instance.client;
 
-      // Encode review metadata safely into booking's special_instructions
-      final existingInstructions = booking.specialInstructions.trim();
+      // Preserve existing user instructions and [MOPSTER_META:...] while attaching [MOPSTER_REVIEW:...]
+      final cleanedWithoutOldReview =
+          BookingModel.removeTag(booking.specialInstructions, _reviewTagPrefix);
+      final metaJson = BookingModel.extractTagJson(
+          cleanedWithoutOldReview, BookingModel.metaTagPrefix);
+      final plainNotes = BookingModel.stripInternalTags(cleanedWithoutOldReview);
+
       final reviewPayload = jsonEncode({
         'rating': clampedRating,
         'comment': comment.trim(),
@@ -219,18 +313,39 @@ class RatingsService extends ChangeNotifier {
         'customerName': newReview.customerName,
       });
 
-      final updatedInstructions = existingInstructions.isNotEmpty
-          ? '$existingInstructions\n$_reviewTagPrefix$reviewPayload]'
-          : '$_reviewTagPrefix$reviewPayload]';
+      final parts = <String>[];
+      if (plainNotes.isNotEmpty) parts.add(plainNotes);
+      parts.add('$_reviewTagPrefix$reviewPayload]');
+      if (metaJson != null && metaJson.isNotEmpty) {
+        parts.add('${BookingModel.metaTagPrefix}$metaJson]');
+      }
+      final updatedInstructions = parts.join('\n');
+
+      await BookingStorage()
+          .updateLocalSpecialInstructions(booking.id, updatedInstructions);
 
       await supabase
           .from('bookings')
           .update({'special_instructions': updatedInstructions})
           .eq('id', booking.id);
 
-      debugPrint('Genuine customer review synced to Supabase for ${booking.id}');
+      // Also attempt dedicated `service_reviews` table insert if migrated
+      try {
+        await supabase.from('service_reviews').insert({
+          'booking_id': booking.id,
+          'service_id': booking.serviceId,
+          'service_title': booking.serviceTitle,
+          'customer_name': newReview.customerName,
+          'rating': clampedRating,
+          'comment': comment.trim(),
+        });
+      } catch (_) {}
+
+      debugPrint(
+          'Genuine customer review synced to Supabase for ${booking.id}');
     } catch (e) {
-      debugPrint('Note: Supabase cloud review sync warning (saved locally): $e');
+      debugPrint(
+          'Note: Supabase cloud review sync warning (saved locally): $e');
     }
 
     return true;
@@ -243,40 +358,36 @@ class RatingsService extends ChangeNotifier {
     for (final b in bookings) {
       if (!b.isCompleted) continue;
 
-      final instructions = b.specialInstructions;
-      if (instructions.contains(_reviewTagPrefix)) {
+      final jsonStr = BookingModel.extractTagJson(
+          b.specialInstructions, _reviewTagPrefix);
+      if (jsonStr != null) {
         try {
-          final startIndex = instructions.indexOf(_reviewTagPrefix);
-          final endIndex = instructions.indexOf(']', startIndex);
-          if (endIndex > startIndex) {
-            final jsonStr = instructions.substring(
-              startIndex + _reviewTagPrefix.length,
-              endIndex,
-            );
-            final Map<String, dynamic> data = jsonDecode(jsonStr);
-            final ratingVal = (data['rating'] as num?)?.toDouble() ?? 5.0;
-            final commentVal = (data['comment'] as String?) ?? '';
-            final createdVal = data['createdAt'] != null
-                ? DateTime.tryParse(data['createdAt'] as String) ?? b.createdAt
-                : b.createdAt;
+          final Map<String, dynamic> data = jsonDecode(jsonStr);
+          final ratingVal = (data['rating'] as num?)?.toDouble();
+          if (ratingVal == null) continue;
+          final commentVal = (data['comment'] as String?) ?? '';
+          final createdVal = data['createdAt'] != null
+              ? DateTime.tryParse(data['createdAt'] as String) ?? b.createdAt
+              : b.createdAt;
 
-            if (!hasReviewedBooking(b.id)) {
-              _reviews.add(
-                ServiceReview(
-                  id: 'REV-${b.id}',
-                  bookingId: b.id,
-                  serviceId: b.serviceId,
-                  serviceTitle: b.serviceTitle,
-                  customerId: b.customerId,
-                  customerName: b.customerName.isNotEmpty ? b.customerName : 'Dhule Resident',
-                  customerPhone: b.customerPhone,
-                  rating: ratingVal,
-                  comment: commentVal,
-                  createdAt: createdVal,
-                ),
-              );
-              hasNewReview = true;
-            }
+          if (!hasReviewedBooking(b.id)) {
+            _reviews.add(
+              ServiceReview(
+                id: 'REV-${b.id}',
+                bookingId: b.id,
+                serviceId: b.serviceId,
+                serviceTitle: b.serviceTitle,
+                customerId: b.customerId,
+                customerName: b.customerName.isNotEmpty
+                    ? b.customerName
+                    : 'Verified Customer',
+                customerPhone: b.customerPhone,
+                rating: ratingVal.clamp(1.0, 5.0),
+                comment: commentVal,
+                createdAt: createdVal,
+              ),
+            );
+            hasNewReview = true;
           }
         } catch (e) {
           debugPrint('Could not parse review tag from booking ${b.id}: $e');

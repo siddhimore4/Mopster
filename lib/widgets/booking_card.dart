@@ -294,25 +294,30 @@ class BookingCard extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Total Payable',
-                          style: TextStyle(
-                            color: AppColors.mutedGreyText,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            booking.isTotalAmountConfigured
+                                ? 'Total ${booking.formattedAmount} • Adv. ₹100'
+                                : 'Adv. ₹100 • Rate Pending',
+                            style: const TextStyle(
+                              color: AppColors.mutedGreyText,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                        ),
-                        Text(
-                          booking.formattedAmount,
-                          style: AppTypography.headingMedium(
-                            color: AppColors.primaryForestGreen,
-                            fontSize: 19,
+                          const SizedBox(height: 2),
+                          Text(
+                            'Balance: ${booking.formattedRemainingBalance}',
+                            style: AppTypography.headingMedium(
+                              color: AppColors.primaryForestGreen,
+                              fontSize: 16,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                     Container(
                       padding: const EdgeInsets.symmetric(

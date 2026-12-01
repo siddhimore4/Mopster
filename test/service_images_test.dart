@@ -10,7 +10,9 @@ void main() {
   group('Mopster Service Images & Car Washing Category Verification', () {
     test('Every service has a designated image asset in assets/images/services/', () {
       final services = SampleServices.allServices;
-      expect(services.length, 11, reason: 'Should have 11 official services (5 cleaning + 5 gardening + 1 car washing)');
+      expect(services.length, 13,
+          reason:
+              'Should have 13 official services (5 cleaning + 5 gardening + 2 car washing + 1 solar cleaning)');
 
       for (final service in services) {
         expect(service.imagePath, isNotEmpty,
@@ -26,14 +28,16 @@ void main() {
       }
     });
 
-    test('All categories (Cleaning, Gardening, Car Washing) have all service images present', () {
+    test('All 4 categories (Cleaning, Gardening, Car Washing, Solar Cleaning) have images and exact subcategories', () {
       final cleaning = SampleServices.cleaningServices;
       final gardening = SampleServices.gardeningServices;
       final carWashing = SampleServices.carWashingServices;
+      final solarCleaning = SampleServices.solarCleaningServices;
 
       expect(cleaning.length, 5);
       expect(gardening.length, 5);
-      expect(carWashing.length, 1);
+      expect(carWashing.length, 2);
+      expect(solarCleaning.length, 1);
 
       for (final c in cleaning) {
         expect(File(c.imagePath).existsSync(), isTrue);
@@ -43,12 +47,21 @@ void main() {
         expect(File(g.imagePath).existsSync(), isTrue);
       }
 
+      expect(carWashing.map((s) => s.title).toList(),
+          equals(['External', 'Deep Cleaning']));
       for (final cw in carWashing) {
         expect(File(cw.imagePath).existsSync(), isTrue);
         expect(cw.category, ServiceCategory.carWashing);
-        expect(cw.id, 'car_wash_doorstep');
-        expect(cw.imagePath, 'assets/images/services/car_wash.jpg');
+        expect(cw.shortDescription, isEmpty);
+        expect(cw.rating, isNull);
+        expect(cw.reviewCount, 0);
       }
+
+      final solar = solarCleaning.first;
+      expect(solar.title, 'Solar Cleaning');
+      expect(solar.category, ServiceCategory.solarCleaning);
+      expect(solar.imagePath, 'assets/images/services/solar_cleaning.jpg');
+      expect(File(solar.imagePath).existsSync(), isTrue);
     });
 
     test('Services start with NO hardcoded ratings or fake review counts', () {

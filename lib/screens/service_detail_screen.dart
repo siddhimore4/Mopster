@@ -242,7 +242,7 @@ class ServiceDetailScreen extends StatelessWidget {
                           const Divider(color: AppColors.softBorder, height: 1),
                           const SizedBox(height: 16),
 
-                          // Stats Row (Dynamic genuine rating)
+                          // Stats Row (Dynamic genuine rating - hidden if no reviews)
                           ListenableBuilder(
                             listenable: RatingsService(),
                             builder: (context, _) {
@@ -259,13 +259,6 @@ class ServiceDetailScreen extends StatelessWidget {
                                       title:
                                           '${summary.averageRating!.toStringAsFixed(1)} (${summary.totalReviews})',
                                       subtitle: 'Customer Rating',
-                                    )
-                                  else
-                                    _buildStatItem(
-                                      icon: Icons.verified_outlined,
-                                      iconColor: AppColors.primaryForestGreen,
-                                      title: 'New Service',
-                                      subtitle: 'Dhule Verified',
                                     ),
                                   _buildStatItem(
                                     icon: Icons.timer_rounded,
@@ -277,7 +270,9 @@ class ServiceDetailScreen extends StatelessWidget {
                                     icon: Icons.currency_rupee_rounded,
                                     iconColor: AppColors.darkCharcoal,
                                     title: service.formattedPrice,
-                                    subtitle: 'Base Price',
+                                    subtitle: service.isPriceConfigured
+                                        ? 'Base Price'
+                                        : 'Rate Status',
                                   ),
                                 ],
                               );
@@ -310,7 +305,9 @@ class ServiceDetailScreen extends StatelessWidget {
                   border: Border.all(color: AppColors.softBorder, width: 1.2),
                 ),
                 child: Text(
-                  service.fullDescription,
+                  service.fullDescription.isNotEmpty
+                      ? service.fullDescription
+                      : 'Service pricing and exact scope for ${service.title} are configured by Mopster. ₹100 pre-booking advance applies to reserve your booking slot.',
                   style: const TextStyle(
                     fontSize: 14,
                     color: AppColors.mutedGreyText,
@@ -319,63 +316,65 @@ class ServiceDetailScreen extends StatelessWidget {
                 ),
               ),
 
-              const SizedBox(height: 24),
+              if (service.inclusions.isNotEmpty) ...[
+                const SizedBox(height: 24),
 
-              // Inclusions List
-              Text(
-                "What's Included",
-                style: AppTypography.headingMedium(
-                  color: AppColors.darkCharcoal,
-                  fontSize: 18,
+                // Inclusions List
+                Text(
+                  "What's Included",
+                  style: AppTypography.headingMedium(
+                    color: AppColors.darkCharcoal,
+                    fontSize: 18,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 10),
-              Container(
-                decoration: BoxDecoration(
-                  color: AppColors.ivoryCard,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppColors.softBorder, width: 1.2),
-                ),
-                child: Column(
-                  children: service.inclusions.map((item) {
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(3),
-                            decoration: const BoxDecoration(
-                              color: AppColors.lightBeige,
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.check_rounded,
-                              color: AppColors.primaryForestGreen,
-                              size: 16,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              item,
-                              style: const TextStyle(
-                                fontSize: 14,
-                                color: AppColors.darkCharcoal,
-                                fontWeight: FontWeight.w600,
-                                height: 1.35,
+                const SizedBox(height: 10),
+                Container(
+                  decoration: BoxDecoration(
+                    color: AppColors.ivoryCard,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: AppColors.softBorder, width: 1.2),
+                  ),
+                  child: Column(
+                    children: service.inclusions.map((item) {
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(3),
+                              decoration: const BoxDecoration(
+                                color: AppColors.lightBeige,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.check_rounded,
+                                color: AppColors.primaryForestGreen,
+                                size: 16,
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }).toList(),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                item,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  color: AppColors.darkCharcoal,
+                                  fontWeight: FontWeight.w600,
+                                  height: 1.35,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  ),
                 ),
-              ),
+              ],
 
               const SizedBox(height: 24),
 
@@ -621,9 +620,9 @@ class ServiceDetailScreen extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'TOTAL RATE',
-                    style: TextStyle(
+                  Text(
+                    service.isPriceConfigured ? 'TOTAL RATE' : 'ADVANCE',
+                    style: const TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
                       color: AppColors.mutedGreyText,
@@ -635,7 +634,15 @@ class ServiceDetailScreen extends StatelessWidget {
                     service.formattedPrice,
                     style: AppTypography.headingLarge(
                       color: AppColors.primaryForestGreen,
-                      fontSize: 22,
+                      fontSize: service.isPriceConfigured ? 22 : 16,
+                    ),
+                  ),
+                  const Text(
+                    '₹100 advance at booking',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.accentOlive,
                     ),
                   ),
                 ],

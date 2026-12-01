@@ -232,10 +232,12 @@
 
           <!-- Category filter & CSV Export -->
           <div class="flex items-center gap-2 flex-wrap">
-            <div class="flex rounded-xl bg-slate-100 p-1 border border-slate-200 text-xs font-bold">
+            <div class="flex rounded-xl bg-slate-100 p-1 border border-slate-200 text-xs font-bold flex-wrap">
               <button onclick="setCategoryFilter('All')" id="catTabAll" class="px-3 py-1.5 rounded-lg bg-white shadow-xs text-brand-charcoal">All</button>
               <button onclick="setCategoryFilter('Home Cleaning')" id="catTabClean" class="px-3 py-1.5 rounded-lg text-slate-600 hover:text-brand-charcoal">Cleaning</button>
               <button onclick="setCategoryFilter('Gardening Services')" id="catTabGarden" class="px-3 py-1.5 rounded-lg text-slate-600 hover:text-brand-charcoal">Gardening</button>
+              <button onclick="setCategoryFilter('Car Washing')" id="catTabCar" class="px-3 py-1.5 rounded-lg text-slate-600 hover:text-brand-charcoal">Car Wash</button>
+              <button onclick="setCategoryFilter('Solar Cleaning')" id="catTabSolar" class="px-3 py-1.5 rounded-lg text-slate-600 hover:text-brand-charcoal">Solar</button>
             </div>
 
             <button onclick="exportCSV()"
@@ -278,9 +280,9 @@
     </main>
   </div>
 
-  <!-- ==================== 3. MODAL: WORKER ASSIGNMENT & STATUS UPDATE ==================== -->
-  <div id="actionModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-100 space-y-5 animate-scaleIn">
+  <!-- ==================== 3. MODAL: WORKER ASSIGNMENT, PAYMENT, REFUND & STATUS ==================== -->
+  <div id="actionModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-100 space-y-4 my-6 animate-scaleIn max-h-[92vh] overflow-y-auto custom-scroll">
       <div class="flex items-center justify-between border-b border-slate-100 pb-4">
         <div>
           <h3 class="font-extrabold text-lg text-brand-charcoal" id="modalTitle">Manage Booking</h3>
@@ -292,23 +294,23 @@
       </div>
 
       <div class="space-y-4">
-        <!-- Worker Assignment -->
-        <div>
-          <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Assign Team / Specialist</label>
-          <select id="workerSelect" class="w-full p-3 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-mint/50 focus:border-brand-mint font-medium">
-            <option value="Owner Fulfilled (Self)">Owner Fulfilled (Self)</option>
-            <option value="Mopster Core Team (Dhule Operations)">Mopster Core Team (Dhule Operations)</option>
-            <option value="Dhule Cleaning Squad A">Dhule Cleaning Squad A</option>
-            <option value="Dhule Garden Specialist Team">Dhule Garden Specialist Team</option>
-            <option value="Unassigned / Pending Team Allocation">Unassigned / Pending Team Allocation</option>
-          </select>
-        </div>
-
-        <!-- Custom Worker Text -->
-        <div>
-          <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Or Custom Staff / Contractor Name</label>
-          <input type="text" id="customWorkerInput" placeholder="e.g. Ramesh Shinde (+91 98XXX)"
-            class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-mint/50">
+        <!-- Structured Worker Assignment (Requirement 10) -->
+        <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+          <div class="flex items-center justify-between">
+            <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider">Assign Cleaner / Worker</label>
+            <button type="button" onclick="clearModalWorker()" class="text-[11px] font-bold text-red-600 hover:underline">Clear Assignment</button>
+          </div>
+          <input type="text" id="workerNameInput" placeholder="Worker full name (leave empty if unassigned)"
+            class="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-mint/50">
+          <input type="tel" id="workerPhoneInput" placeholder="Worker contact phone (e.g. +91 9XXXXXXXXX)"
+            class="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-mint/50">
+          <label class="flex items-start gap-2.5 cursor-pointer text-xs text-slate-700 bg-white p-2.5 rounded-xl border border-slate-200">
+            <input type="checkbox" id="workerVerifiedCheckbox" class="mt-0.5 rounded border-slate-300 text-brand-mint focus:ring-brand-mint">
+            <span>
+              <strong class="block text-brand-charcoal">Background Check Verified</strong>
+              <span class="text-[11px] text-slate-500">Enable only after genuine background check is completed & confirmed.</span>
+            </span>
+          </label>
         </div>
 
         <!-- Status update selector -->
@@ -324,20 +326,45 @@
           </select>
         </div>
 
-        <!-- Payment recording -->
-        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-          <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Record Payment</label>
+        <!-- Advance & Balance Payment Recording (Requirement 6) -->
+        <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+          <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider">Advance (₹100) & Remaining Balance</label>
           <div class="grid grid-cols-2 gap-2 text-xs font-bold">
+            <button type="button" onclick="setAdvanceStatusOption('Paid')"
+              class="p-2 bg-white border border-slate-200 hover:border-emerald-500 rounded-xl text-center hover:bg-emerald-50 text-emerald-700">
+              Verify ₹100 Advance Paid
+            </button>
+            <button type="button" onclick="setAdvanceStatusOption('Unpaid')"
+              class="p-2 bg-white border border-slate-200 hover:border-amber-500 rounded-xl text-center hover:bg-amber-50 text-amber-800">
+              Mark Advance Unpaid
+            </button>
             <button type="button" onclick="setPaymentOption('Paid via Direct UPI')"
-              class="p-2.5 bg-white border border-slate-200 hover:border-emerald-500 rounded-xl text-center hover:bg-emerald-50 text-emerald-700">
-              Paid via UPI
+              class="p-2 bg-white border border-slate-200 hover:border-emerald-500 rounded-xl text-center hover:bg-emerald-50 text-emerald-700">
+              Balance Paid via UPI
             </button>
             <button type="button" onclick="setPaymentOption('Paid via Cash')"
-              class="p-2.5 bg-white border border-slate-200 hover:border-emerald-500 rounded-xl text-center hover:bg-emerald-50 text-emerald-700">
-              Paid via Cash
+              class="p-2 bg-white border border-slate-200 hover:border-emerald-500 rounded-xl text-center hover:bg-emerald-50 text-emerald-700">
+              Balance Paid via Cash
             </button>
           </div>
-          <p class="text-[11px] text-slate-500 mt-2" id="currentPaymentStatusText">Status: Pending</p>
+          <p class="text-[11px] text-slate-600" id="currentAdvanceStatusText">Advance: Unpaid</p>
+          <p class="text-[11px] text-slate-500" id="currentPaymentStatusText">Balance Status: Pending</p>
+        </div>
+
+        <!-- Cancellation & Refund Review Section (Requirement 7) -->
+        <div id="refundReviewSection" class="hidden p-3.5 rounded-2xl bg-red-50/70 border border-red-200 space-y-2.5">
+          <label class="block text-xs font-bold text-red-900 uppercase tracking-wider">Cancellation & Exceptional Refund Review</label>
+          <p class="text-xs text-red-800" id="modalCancelReasonText">Reason: —</p>
+          <select id="refundStatusSelect" class="w-full p-2.5 text-xs bg-white border border-red-200 rounded-xl font-bold text-slate-800">
+            <option value="">No Change / Keep Policy Default</option>
+            <option value="Under Review (Exceptional Reason Submitted)">Under Review</option>
+            <option value="Non-Refundable (Policy Applies)">Non-Refundable (Policy Applies)</option>
+            <option value="Declined (Non-Refundable Policy Applies)">Declined (Non-Refundable Policy Applies)</option>
+            <option value="Refund Approved (Pending Processing)">Refund Approved (Pending Processing)</option>
+            <option value="Refund Processed (₹100 Returned)">Refund Processed (₹100 Returned)</option>
+          </select>
+          <input type="text" id="refundNoteInput" placeholder="Owner review note (visible to customer)..."
+            class="w-full px-3 py-2 text-xs bg-white border border-red-200 rounded-xl focus:outline-none">
         </div>
       </div>
 
@@ -471,6 +498,99 @@
       setupRealtime();
     }
 
+    // Metadata helpers compatible with Flutter app [MOPSTER_META:{...}] and [MOPSTER_REVIEW:{...}]
+    const META_PREFIX = '[MOPSTER_META:';
+    const REVIEW_PREFIX = '[MOPSTER_REVIEW:';
+    const UNASSIGNED_PLACEHOLDERS = new Set(['', 'unassigned', 'awaiting owner approval', 'unassigned / pending team allocation', 'unassigned / pending allocation', 'mopster dhule specialist team', 'owner fulfilled (self)']);
+
+    function extractTagJson(raw, prefix) {
+      if (!raw) return null;
+      const startIdx = raw.indexOf(prefix);
+      if (startIdx === -1) return null;
+      const jsonStart = startIdx + prefix.length;
+      if (jsonStart >= raw.length || raw[jsonStart] !== '{') return null;
+      let depth = 0, inStr = false, esc = false;
+      for (let i = jsonStart; i < raw.length; i++) {
+        const ch = raw[i];
+        if (esc) { esc = false; continue; }
+        if (ch === '\\' && inStr) { esc = true; continue; }
+        if (ch === '"') { inStr = !inStr; continue; }
+        if (!inStr) {
+          if (ch === '{') depth++;
+          if (ch === '}') {
+            depth--;
+            if (depth === 0) return raw.substring(jsonStart, i + 1);
+          }
+        }
+      }
+      return null;
+    }
+
+    function removeTag(raw, prefix) {
+      let res = raw || '';
+      while (true) {
+        const startIdx = res.indexOf(prefix);
+        if (startIdx === -1) break;
+        const jsonStr = extractTagJson(res, prefix);
+        if (!jsonStr) break;
+        let endIdx = startIdx + prefix.length + jsonStr.length;
+        if (endIdx < res.length && res[endIdx] === ']') endIdx++;
+        const before = res.substring(0, startIdx).trimEnd();
+        const after = res.substring(endIdx).trimStart();
+        res = before && after ? `${before}\n${after}` : (before || after);
+      }
+      return res.trim();
+    }
+
+    function parseBookingMeta(b) {
+      const raw = b.special_instructions || '';
+      let meta = {};
+      const jsonStr = extractTagJson(raw, META_PREFIX);
+      if (jsonStr) {
+        try { meta = JSON.parse(jsonStr) || {}; } catch (_) {}
+      }
+      const staffTrim = (b.assigned_staff || '').trim();
+      const legacyRealStaff = !UNASSIGNED_PLACEHOLDERS.has(staffTrim.toLowerCase()) ? staffTrim : '';
+      return {
+        cleanNotes: removeTag(removeTag(raw, META_PREFIX), REVIEW_PREFIX),
+        advanceAmount: b.advance_amount ?? meta.advAmt ?? 100,
+        advanceStatus: b.advance_status ?? meta.advSt ?? ((b.payment_status || '').toLowerCase().includes('paid') ? 'Paid (₹100 Verified)' : 'Unpaid (₹100 Due)'),
+        advanceReference: b.advance_reference ?? meta.advRef ?? '',
+        cancellationReason: b.cancellation_reason ?? meta.cReason ?? '',
+        refundStatus: b.refund_status ?? meta.refSt ?? '',
+        refundReviewNote: b.refund_review_note ?? meta.refNote ?? '',
+        workerName: b.worker_name ?? meta.wName ?? legacyRealStaff,
+        workerPhone: b.worker_phone ?? meta.wPhone ?? '',
+        workerVerified: Boolean(b.worker_background_verified ?? meta.wVer ?? false),
+      };
+    }
+
+    function buildUpdatedInstructions(raw, metaObj) {
+      const reviewJson = extractTagJson(raw || '', REVIEW_PREFIX);
+      const cleanNote = removeTag(removeTag(raw || '', META_PREFIX), REVIEW_PREFIX);
+      const cleanMeta = {
+        advAmt: metaObj.advanceAmount ?? 100,
+        advSt: metaObj.advanceStatus || 'Unpaid (₹100 Due)',
+        wVer: Boolean(metaObj.workerVerified),
+      };
+      if (metaObj.advanceReference) cleanMeta.advRef = metaObj.advanceReference;
+      if (metaObj.cancellationReason) cleanMeta.cReason = metaObj.cancellationReason;
+      if (metaObj.refundStatus) cleanMeta.refSt = metaObj.refundStatus;
+      if (metaObj.refundReviewNote) cleanMeta.refNote = metaObj.refundReviewNote;
+      if (metaObj.workerName) cleanMeta.wName = metaObj.workerName;
+      if (metaObj.workerPhone) cleanMeta.wPhone = metaObj.workerPhone;
+
+      const parts = [];
+      if (cleanNote) parts.push(cleanNote);
+      if (reviewJson) parts.push(`${REVIEW_PREFIX}${reviewJson}]`);
+      parts.push(`${META_PREFIX}${JSON.stringify(cleanMeta)}]`);
+      return parts.join('\n');
+    }
+
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+    }
+
     async function fetchBookings(isManualRefresh = false) {
       const refreshIcon = document.getElementById('refreshIcon');
       if (isManualRefresh) refreshIcon.classList.add('animate-spin');
@@ -479,18 +599,27 @@
       document.getElementById('emptyState').classList.add('hidden');
 
       try {
-        const { data, error } = await supabaseClient
-          .from('bookings')
-          .select('*')
-          .order('created_at', { ascending: false });
+        // Paginated fetch in chunks of 500 to avoid PostgREST 1,000-row truncation
+        const pageSize = 500;
+        let offset = 0;
+        let rows = [];
+        while (true) {
+          const { data, error } = await supabaseClient
+            .from('bookings')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .range(offset, offset + pageSize - 1);
+          if (error) throw error;
+          const page = data || [];
+          rows = rows.concat(page);
+          if (page.length < pageSize) break;
+          offset += pageSize;
+        }
 
-        if (error) throw error;
-
-        allBookings = (data || []).filter(b => {
-          // Exclude any legacy dummy test IDs
+        allBookings = rows.filter(b => {
           const id = (b.id || '').toUpperCase();
-          return !id.startsWith('DEMO') && !id.startsWith('MOCK');
-        });
+          return !id.startsWith('DEMO') && !id.startsWith('MOCK') && !id.startsWith('MOP-TEST') && !id.startsWith('MOP-INSPECT');
+        }).map(b => ({ ...b, _meta: parseBookingMeta(b) }));
 
         applyFilters();
       } catch (err) {
@@ -547,12 +676,15 @@
 
     function setCategoryFilter(cat) {
       currentCategoryFilter = cat;
-      ['catTabAll', 'catTabClean', 'catTabGarden'].forEach(id => {
-        document.getElementById(id).className = 'px-3 py-1.5 rounded-lg text-slate-600 hover:text-brand-charcoal';
+      ['catTabAll', 'catTabClean', 'catTabGarden', 'catTabCar', 'catTabSolar'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.className = 'px-3 py-1.5 rounded-lg text-slate-600 hover:text-brand-charcoal';
       });
       if (cat === 'All') document.getElementById('catTabAll').className = 'px-3 py-1.5 rounded-lg bg-white shadow-xs text-brand-charcoal font-bold';
       if (cat === 'Home Cleaning') document.getElementById('catTabClean').className = 'px-3 py-1.5 rounded-lg bg-white shadow-xs text-brand-charcoal font-bold';
       if (cat === 'Gardening Services') document.getElementById('catTabGarden').className = 'px-3 py-1.5 rounded-lg bg-white shadow-xs text-brand-charcoal font-bold';
+      if (cat === 'Car Washing') document.getElementById('catTabCar').className = 'px-3 py-1.5 rounded-lg bg-white shadow-xs text-brand-charcoal font-bold';
+      if (cat === 'Solar Cleaning') document.getElementById('catTabSolar').className = 'px-3 py-1.5 rounded-lg bg-white shadow-xs text-brand-charcoal font-bold';
       applyFilters();
     }
 
@@ -623,10 +755,12 @@
         if (currentStatusFilter === 'Completed' && st !== 'completed') return false;
         if (currentStatusFilter === 'Past' && st !== 'rejected' && st !== 'cancelled') return false;
 
-        // Category filter
+        // Category filter (check solar & car before cleaning so "Solar Cleaning" doesn't match "Cleaning")
         const cat = (b.service_category || '').toLowerCase();
-        if (currentCategoryFilter === 'Home Cleaning' && !cat.includes('cleaning')) return false;
+        if (currentCategoryFilter === 'Solar Cleaning' && !cat.includes('solar')) return false;
+        if (currentCategoryFilter === 'Car Washing' && !cat.includes('car')) return false;
         if (currentCategoryFilter === 'Gardening Services' && !cat.includes('garden')) return false;
+        if (currentCategoryFilter === 'Home Cleaning' && (!cat.includes('clean') || cat.includes('solar') || cat.includes('car'))) return false;
 
         // Search
         if (q) {
@@ -675,10 +809,23 @@
         statusBadge = `<span class="px-3 py-1 rounded-full text-xs font-extrabold bg-slate-200 text-slate-700">${status}</span>`;
       }
 
-      const isCleaning = (b.service_category || '').toLowerCase().includes('clean');
-      const catBadge = isCleaning 
-        ? `<span class="px-2.5 py-0.5 rounded-lg text-[11px] font-bold bg-teal-50 text-teal-700 border border-teal-200">Cleaning</span>`
-        : `<span class="px-2.5 py-0.5 rounded-lg text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Gardening</span>`;
+      const meta = b._meta || parseBookingMeta(b);
+      const catLower = (b.service_category || '').toLowerCase();
+      const isSolar = catLower.includes('solar');
+      const isCar = catLower.includes('car');
+      const isGarden = catLower.includes('garden');
+      let catBadge = `<span class="px-2.5 py-0.5 rounded-lg text-[11px] font-bold bg-teal-50 text-teal-700 border border-teal-200">Cleaning</span>`;
+      let catIcon = 'sparkles';
+      if (isSolar) {
+        catBadge = `<span class="px-2.5 py-0.5 rounded-lg text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">Solar Cleaning</span>`;
+        catIcon = 'sun';
+      } else if (isCar) {
+        catBadge = `<span class="px-2.5 py-0.5 rounded-lg text-[11px] font-bold bg-sky-50 text-sky-800 border border-sky-200">Car Washing</span>`;
+        catIcon = 'car';
+      } else if (isGarden) {
+        catBadge = `<span class="px-2.5 py-0.5 rounded-lg text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Gardening</span>`;
+        catIcon = 'trees';
+      }
 
       // Format Date
       let dateStr = b.booking_date || '';
@@ -687,35 +834,46 @@
         dateStr = d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
       } catch (_) {}
 
-      // Clean phone for tel and wa
       const cleanPhone = (b.customer_phone || '').replace(/\D/g, '');
+      const totalNum = Number(b.total_amount || 0);
+      const advAmt = Number(meta.advanceAmount || 100);
+      const hasConfiguredTotal = totalNum > 0;
+      const remainingNum = hasConfiguredTotal && totalNum > advAmt ? totalNum - advAmt : 0;
+      const totalStr = hasConfiguredTotal ? `₹${totalNum.toLocaleString('en-IN')}` : 'Quote Pending';
+      const remainingStr = hasConfiguredTotal ? `₹${remainingNum.toLocaleString('en-IN')}` : `Rate - ₹${advAmt}`;
+
+      const advPaid = (meta.advanceStatus || '').toLowerCase().includes('paid') || (meta.advanceStatus || '').toLowerCase().includes('verified');
+      const balPaid = (b.payment_status || '').toLowerCase().includes('balance: paid') || ((b.payment_status || '').toLowerCase().startsWith('paid') && !(b.payment_status || '').toLowerCase().includes('pending'));
 
       return `
         <div class="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-xs hover:shadow-md transition">
           <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-4">
             <div class="flex items-start sm:items-center gap-3">
               <div class="w-12 h-12 rounded-2xl bg-brand-mintLight flex items-center justify-center text-brand-mint shrink-0 border border-brand-mint/20">
-                <i data-lucide="${isCleaning ? 'sparkles' : 'trees'}" class="w-6 h-6"></i>
+                <i data-lucide="${catIcon}" class="w-6 h-6"></i>
               </div>
               <div>
                 <div class="flex items-center gap-2 flex-wrap">
-                  <span class="font-mono text-xs font-extrabold text-slate-500">${b.id}</span>
+                  <span class="font-mono text-xs font-extrabold text-slate-500">${escapeHtml(b.id)}</span>
                   ${catBadge}
                   ${statusBadge}
                 </div>
-                <h3 class="text-base font-extrabold text-brand-charcoal mt-1">${b.service_title || 'Home Service'}</h3>
+                <h3 class="text-base font-extrabold text-brand-charcoal mt-1">${escapeHtml(b.service_title || 'Home Service')}</h3>
               </div>
             </div>
 
-            <!-- Amount & Payment Status -->
-            <div class="flex items-center gap-3 self-end sm:self-auto">
-              <div class="text-right">
-                <p class="text-lg font-black text-brand-charcoal">₹${Number(b.total_amount || 0).toLocaleString('en-IN')}</p>
-                <p class="text-[11px] font-medium text-slate-500">${b.payment_method || 'Cash on Delivery'}</p>
+            <!-- Amount, Advance & Balance Status -->
+            <div class="flex flex-col items-end gap-1 self-end sm:self-auto">
+              <div class="flex items-center gap-2 flex-wrap justify-end">
+                <p class="text-lg font-black text-brand-charcoal">${totalStr}</p>
+                <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold ${advPaid ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
+                  Adv ₹${advAmt}: ${escapeHtml(meta.advanceStatus)}
+                </span>
+                <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold ${balPaid ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'}">
+                  Bal: ${remainingStr}
+                </span>
               </div>
-              <div class="px-3 py-1.5 rounded-xl text-xs font-bold ${b.payment_status && b.payment_status.toLowerCase().includes('paid') ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
-                ${b.payment_status || 'Pending'}
-              </div>
+              <p class="text-[11px] font-medium text-slate-500">${escapeHtml(b.payment_method || 'Cash on Delivery')}${meta.advanceReference ? ` • UPI Ref: ${escapeHtml(meta.advanceReference)}` : ''}</p>
             </div>
           </div>
 
@@ -724,11 +882,11 @@
             <!-- Customer Column -->
             <div class="space-y-1.5">
               <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Customer</p>
-              <p class="font-bold text-sm text-brand-charcoal">${b.customer_name || 'Customer'}</p>
+              <p class="font-bold text-sm text-brand-charcoal">${escapeHtml(b.customer_name || 'Customer')}</p>
               <div class="flex items-center gap-2 pt-0.5">
-                <a href="tel:${b.customer_phone}" class="inline-flex items-center gap-1 text-brand-mint font-bold hover:underline">
+                <a href="tel:${escapeHtml(b.customer_phone)}" class="inline-flex items-center gap-1 text-brand-mint font-bold hover:underline">
                   <i data-lucide="phone" class="w-3.5 h-3.5"></i>
-                  <span>${b.customer_phone}</span>
+                  <span>${escapeHtml(b.customer_phone)}</span>
                 </a>
                 <a href="https://wa.me/${cleanPhone}" target="_blank" class="inline-flex items-center gap-1 text-emerald-600 font-bold hover:underline">
                   <i data-lucide="message-circle" class="w-3.5 h-3.5"></i>
@@ -742,28 +900,43 @@
               <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Schedule & Location</p>
               <p class="font-semibold text-brand-charcoal flex items-center gap-1">
                 <i data-lucide="calendar" class="w-3.5 h-3.5 text-slate-400"></i>
-                <span>${dateStr} (${b.time_slot || 'Morning'})</span>
+                <span>${dateStr} (${escapeHtml(b.time_slot || 'Morning')})</span>
               </p>
               <p class="text-slate-600 flex items-start gap-1">
                 <i data-lucide="map-pin" class="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5"></i>
-                <span><strong class="text-brand-charcoal">${b.dhule_area || 'Dhule'}</strong> • ${b.full_address || 'Address provided'}</span>
+                <span><strong class="text-brand-charcoal">${escapeHtml(b.dhule_area || 'Dhule')}</strong> • ${escapeHtml(b.full_address || 'Address provided')}</span>
               </p>
             </div>
 
-            <!-- Assigned Staff -->
+            <!-- Assigned Professional (Requirement 10) -->
             <div class="space-y-1.5">
-              <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Assigned Team / Specialist</p>
-              <p class="font-semibold text-brand-charcoal flex items-center gap-1.5">
-                <i data-lucide="user-check" class="w-3.5 h-3.5 text-brand-mint"></i>
-                <span>${b.assigned_staff || 'Unassigned / Pending Allocation'}</span>
-              </p>
-              ${b.special_instructions ? `
+              <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Assigned Professional</p>
+              ${meta.workerName ? `
+                <p class="font-bold text-brand-charcoal flex items-center gap-1.5">
+                  <i data-lucide="user-check" class="w-3.5 h-3.5 text-brand-mint"></i>
+                  <span>${escapeHtml(meta.workerName)}</span>
+                </p>
+                ${meta.workerPhone ? `<p class="text-slate-600 font-semibold">📞 ${escapeHtml(meta.workerPhone)}</p>` : ''}
+                ${meta.workerVerified ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10.5px] font-bold">✓ Background Verified</span>` : `<span class="inline-block text-[10.5px] text-slate-400">Background check not marked verified</span>`}
+              ` : `
+                <p class="text-slate-500 italic">No worker assigned yet</p>
+              `}
+              ${meta.cleanNotes ? `
                 <p class="text-[11px] text-slate-500 italic bg-slate-50 p-2 rounded-lg border border-slate-100">
-                  "${b.special_instructions}"
+                  "${escapeHtml(meta.cleanNotes)}"
                 </p>
               ` : ''}
             </div>
           </div>
+
+          ${status === 'Cancelled' ? `
+            <div class="mb-3 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 space-y-1">
+              <p class="font-extrabold">Cancellation & Refund Review</p>
+              <p><strong>Reason:</strong> ${escapeHtml(meta.cancellationReason || 'No reason specified')}</p>
+              <p><strong>Refund Status:</strong> ${escapeHtml(meta.refundStatus || 'Non-Refundable (Policy Applies)')}</p>
+              ${meta.refundReviewNote ? `<p class="italic"><strong>Review Note:</strong> ${escapeHtml(meta.refundReviewNote)}</p>` : ''}
+            </div>
+          ` : ''}
 
           <!-- Bottom Action Buttons -->
           <div class="flex items-center justify-between pt-3 border-t border-slate-100 flex-wrap gap-2">
@@ -785,7 +958,7 @@
               <button onclick="openManageModal('${b.id}')"
                 class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold text-xs flex items-center gap-1.5">
                 <i data-lucide="sliders" class="w-3.5 h-3.5"></i>
-                <span>Manage Dispatch</span>
+                <span>Manage / Assign</span>
               </button>
             </div>
           </div>
@@ -793,16 +966,13 @@
       `;
     }
 
-    // Quick Action: Approve
+    // Quick Action: Approve (never fabricates a default worker name)
     async function quickApprove(id) {
       if (!confirm(`Confirm approval for booking ${id}? The customer will see "Confirmed" status immediately.`)) return;
       try {
         const { error } = await supabaseClient
           .from('bookings')
-          .update({
-            booking_status: 'Confirmed',
-            assigned_staff: 'Owner Fulfilled (Self)'
-          })
+          .update({ booking_status: 'Confirmed' })
           .eq('id', id);
 
         if (error) throw error;
@@ -833,31 +1003,38 @@
       activeModalBooking = allBookings.find(b => b.id === id);
       if (!activeModalBooking) return;
 
+      const meta = activeModalBooking._meta || parseBookingMeta(activeModalBooking);
+      activeModalBooking._editAdvanceStatus = meta.advanceStatus;
+      activeModalBooking._editPaymentStatus = activeModalBooking.payment_status || 'Pending';
+
       document.getElementById('modalTitle').textContent = `Manage Booking`;
       document.getElementById('modalBookingId').textContent = `ID: ${activeModalBooking.id} • ${activeModalBooking.customer_name}`;
       document.getElementById('statusSelect').value = activeModalBooking.booking_status || 'Pending Approval';
-      
-      const staff = activeModalBooking.assigned_staff || 'Owner Fulfilled (Self)';
-      const select = document.getElementById('workerSelect');
-      const customInput = document.getElementById('customWorkerInput');
-      
-      let found = false;
-      for (let i = 0; i < select.options.length; i++) {
-        if (select.options[i].value === staff) {
-          select.selectedIndex = i;
-          found = true;
-          break;
-        }
-      }
-      if (!found) {
-        select.value = 'Unassigned / Pending Team Allocation';
-        customInput.value = staff;
+
+      document.getElementById('workerNameInput').value = meta.workerName || '';
+      document.getElementById('workerPhoneInput').value = meta.workerPhone || '';
+      document.getElementById('workerVerifiedCheckbox').checked = Boolean(meta.workerVerified);
+
+      document.getElementById('currentAdvanceStatusText').textContent = `Advance: ${activeModalBooking._editAdvanceStatus}`;
+      document.getElementById('currentPaymentStatusText').textContent = `Balance Status: ${activeModalBooking._editPaymentStatus}`;
+
+      const refundSection = document.getElementById('refundReviewSection');
+      if ((activeModalBooking.booking_status || '').toLowerCase() === 'cancelled' || meta.cancellationReason) {
+        refundSection.classList.remove('hidden');
+        document.getElementById('modalCancelReasonText').textContent = `Reason: ${meta.cancellationReason || 'Cancelled'}`;
+        document.getElementById('refundStatusSelect').value = meta.refundStatus || '';
+        document.getElementById('refundNoteInput').value = meta.refundReviewNote || '';
       } else {
-        customInput.value = '';
+        refundSection.classList.add('hidden');
       }
 
-      document.getElementById('currentPaymentStatusText').textContent = `Current: ${activeModalBooking.payment_status || 'Pending'}`;
       document.getElementById('actionModal').classList.remove('hidden');
+    }
+
+    function clearModalWorker() {
+      document.getElementById('workerNameInput').value = '';
+      document.getElementById('workerPhoneInput').value = '';
+      document.getElementById('workerVerifiedCheckbox').checked = false;
     }
 
     function closeModal() {
@@ -865,11 +1042,23 @@
       activeModalBooking = null;
     }
 
+    function setAdvanceStatusOption(kind) {
+      if (!activeModalBooking) return;
+      const now = new Date().toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+      if (kind === 'Paid') {
+        activeModalBooking._editAdvanceStatus = `Paid (₹100 Verified on ${now})`;
+      } else {
+        activeModalBooking._editAdvanceStatus = 'Unpaid (₹100 Due)';
+      }
+      document.getElementById('currentAdvanceStatusText').textContent = `Advance: ${activeModalBooking._editAdvanceStatus}`;
+    }
+
     function setPaymentOption(val) {
       if (!activeModalBooking) return;
       const now = new Date().toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-      activeModalBooking.payment_status = `${val} (${now})`;
-      document.getElementById('currentPaymentStatusText').textContent = `Updated: ${activeModalBooking.payment_status}`;
+      const advSt = activeModalBooking._editAdvanceStatus || 'Unpaid (₹100 Due)';
+      activeModalBooking._editPaymentStatus = `Advance: ${advSt} | Balance: ${val} (${now})`;
+      document.getElementById('currentPaymentStatusText').textContent = `Updated: ${activeModalBooking._editPaymentStatus}`;
     }
 
     async function saveBookingChanges() {
@@ -878,18 +1067,39 @@
       btn.textContent = 'Saving...';
       btn.disabled = true;
 
+      const meta = activeModalBooking._meta || parseBookingMeta(activeModalBooking);
       const newStatus = document.getElementById('statusSelect').value;
-      const customStaff = document.getElementById('customWorkerInput').value.trim();
-      const newStaff = customStaff || document.getElementById('workerSelect').value;
+      const wName = document.getElementById('workerNameInput').value.trim();
+      const wPhone = document.getElementById('workerPhoneInput').value.trim();
+      const wVerified = wName ? document.getElementById('workerVerifiedCheckbox').checked : false;
+
+      const selectedRefund = document.getElementById('refundStatusSelect').value;
+      const refundNote = document.getElementById('refundNoteInput').value.trim();
+
+      let nextAdvanceStatus = activeModalBooking._editAdvanceStatus || meta.advanceStatus;
+      if (selectedRefund && selectedRefund.toLowerCase().includes('processed')) {
+        nextAdvanceStatus = `Refunded (₹${meta.advanceAmount || 100} Returned)`;
+      }
+
+      const updatedMeta = {
+        ...meta,
+        advanceStatus: nextAdvanceStatus,
+        workerName: wName,
+        workerPhone: wPhone,
+        workerVerified: wVerified,
+        refundStatus: selectedRefund || meta.refundStatus,
+        refundReviewNote: refundNote || meta.refundReviewNote,
+      };
+
+      const encodedInstructions = buildUpdatedInstructions(activeModalBooking.special_instructions, updatedMeta);
 
       try {
         const updatePayload = {
           booking_status: newStatus,
-          assigned_staff: newStaff
+          assigned_staff: wName || 'Unassigned',
+          payment_status: activeModalBooking._editPaymentStatus || activeModalBooking.payment_status,
+          special_instructions: encodedInstructions,
         };
-        if (activeModalBooking.payment_status) {
-          updatePayload.payment_status = activeModalBooking.payment_status;
-        }
 
         const { error } = await supabaseClient
           .from('bookings')
@@ -915,25 +1125,34 @@
         return;
       }
 
-      const headers = ['Booking ID', 'Customer Name', 'Phone', 'Service Category', 'Service Title', 'Date', 'Time Slot', 'Area', 'Address', 'Amount', 'Payment Method', 'Payment Status', 'Booking Status', 'Assigned Staff', 'Created At'];
+      const headers = ['Booking ID', 'Customer Name', 'Phone', 'Service Category', 'Service Title', 'Date', 'Time Slot', 'Area', 'Address', 'Total Amount', 'Advance Amount', 'Advance Status', 'Payment Method', 'Payment Status', 'Booking Status', 'Worker Name', 'Worker Phone', 'Worker Verified', 'Cancellation Reason', 'Refund Status', 'Created At'];
       
-      const rows = allBookings.map(b => [
-        `"${b.id || ''}"`,
-        `"${(b.customer_name || '').replace(/"/g, '""')}"`,
-        `"${b.customer_phone || ''}"`,
-        `"${b.service_category || ''}"`,
-        `"${(b.service_title || '').replace(/"/g, '""')}"`,
-        `"${b.booking_date || ''}"`,
-        `"${b.time_slot || ''}"`,
-        `"${b.dhule_area || ''}"`,
-        `"${(b.full_address || '').replace(/"/g, '""')}"`,
-        b.total_amount || 0,
-        `"${b.payment_method || ''}"`,
-        `"${b.payment_status || ''}"`,
-        `"${b.booking_status || ''}"`,
-        `"${(b.assigned_staff || '').replace(/"/g, '""')}"`,
-        `"${b.created_at || ''}"`
-      ]);
+      const rows = allBookings.map(b => {
+        const m = b._meta || parseBookingMeta(b);
+        return [
+          `"${b.id || ''}"`,
+          `"${(b.customer_name || '').replace(/"/g, '""')}"`,
+          `"${b.customer_phone || ''}"`,
+          `"${b.service_category || ''}"`,
+          `"${(b.service_title || '').replace(/"/g, '""')}"`,
+          `"${b.booking_date || ''}"`,
+          `"${b.time_slot || ''}"`,
+          `"${b.dhule_area || ''}"`,
+          `"${(b.full_address || '').replace(/"/g, '""')}"`,
+          b.total_amount || 0,
+          m.advanceAmount || 100,
+          `"${(m.advanceStatus || '').replace(/"/g, '""')}"`,
+          `"${b.payment_method || ''}"`,
+          `"${b.payment_status || ''}"`,
+          `"${b.booking_status || ''}"`,
+          `"${(m.workerName || '').replace(/"/g, '""')}"`,
+          `"${(m.workerPhone || '').replace(/"/g, '""')}"`,
+          m.workerVerified ? 'YES' : 'NO',
+          `"${(m.cancellationReason || '').replace(/"/g, '""')}"`,
+          `"${(m.refundStatus || '').replace(/"/g, '""')}"`,
+          `"${b.created_at || ''}"`
+        ];
+      });
 
       const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
       const encodedUri = encodeURI(csvContent);

@@ -4,6 +4,7 @@ import 'config/colors.dart';
 import 'config/constants.dart';
 import 'config/supabase_config.dart';
 import 'data/booking_storage.dart';
+import 'data/sample_services.dart';
 import 'services/auth_service.dart';
 import 'services/ratings_service.dart';
 import 'screens/admin/admin_login_screen.dart';
@@ -30,6 +31,9 @@ void main() async {
 
   // Initialize genuine ratings and review repository
   await RatingsService().init();
+
+  // Fetch owner-configured service prices/details from Supabase (without fake ratings)
+  SampleServices.syncFromCloud();
 
   runApp(const MopsterApp());
 }

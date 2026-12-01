@@ -16,6 +16,7 @@ class BookingStorage extends ChangeNotifier {
   static const String _storageKey = 'mopster_user_bookings_v2';
   static const String _legacyStorageKey = 'mopster_user_bookings_v1';
   static const String _myBookingIdsKey = 'mopster_my_booking_ids_v1';
+  static const String _pendingSyncKey = 'mopster_pending_cloud_sync_v1';
   static const String _userLocationKey = 'mopster_selected_locality';
   static const String _userNameKey = 'mopster_user_name';
   static const String _userPhoneKey = 'mopster_user_phone';
@@ -24,6 +25,7 @@ class BookingStorage extends ChangeNotifier {
 
   List<BookingModel> _bookings = [];
   List<String> _myBookingIds = [];
+  List<String> _pendingSyncIds = [];
   bool _isInitialized = false;
   bool _isSyncing = false;
 
@@ -43,6 +45,7 @@ class BookingStorage extends ChangeNotifier {
       _bookings.where((b) => !b.isUpcoming && !b.isInProgress).toList();
 
   bool get hasAnyBookings => _bookings.isNotEmpty;
+  int get pendingCloudSyncCount => _pendingSyncIds.length;
 
   String get currentLocality => _currentLocality;
   String get customerName => _customerName;
@@ -58,6 +61,26 @@ class BookingStorage extends ChangeNotifier {
 
   bool get lastCloudSyncSuccess => _lastCloudSyncSuccess;
   String? get lastCloudError => _lastCloudError;
+
+  static String normalizePhone(String raw) {
+    final digits = raw.replaceAll(RegExp(r'\D'), '');
+    if (digits.startsWith('91') && digits.length == 12) {
+      return digits.substring(2);
+    }
+    if (digits.startsWith('0') && digits.length == 11) {
+      return digits.substring(1);
+    }
+    return digits;
+  }
+
+  /// Find a booking in memory by ID
+  BookingModel? getById(String bookingId) {
+    try {
+      return _bookings.firstWhere((b) => b.id == bookingId);
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// Detect and eliminate any dummy, sample, or test bookings
   static bool isDummyBooking(BookingModel b) {
@@ -146,8 +169,9 @@ class BookingStorage extends ChangeNotifier {
         await prefs.remove(_userAddressKey);
       }
 
-      // Load IDs of bookings created by this customer on this device
+      // Load IDs of bookings created by this customer on this device & pending cloud queue
       _myBookingIds = prefs.getStringList(_myBookingIdsKey) ?? [];
+      _pendingSyncIds = prefs.getStringList(_pendingSyncKey) ?? [];
 
       // Load bookings from local storage
       final String? jsonString =
@@ -168,7 +192,6 @@ class BookingStorage extends ChangeNotifier {
         // Ingest any genuine customer reviews in local bookings
         RatingsService().syncReviewsFromBookings(_bookings);
       } else {
-        // New customer starts with ZERO bookings (no fake seeds!)
         _bookings = [];
       }
     } catch (e) {
@@ -184,39 +207,81 @@ class BookingStorage extends ChangeNotifier {
     _setupRealtimeSubscription();
   }
 
+  /// Retry uploading any locally-saved bookings that failed initial cloud insertion
+  Future<void> _flushPendingSyncQueue() async {
+    if (_pendingSyncIds.isEmpty) return;
+    try {
+      final supabase = Supabase.instance.client;
+      final remainingPending = <String>[];
+      for (final id in List<String>.from(_pendingSyncIds)) {
+        final booking = getById(id);
+        if (booking == null) continue;
+        try {
+          await supabase
+              .from('bookings')
+              .upsert(booking.toSupabaseMap(includeCustomerId: false), onConflict: 'id');
+          debugPrint('Synced previously offline booking $id to Supabase.');
+        } catch (e) {
+          debugPrint('Pending sync retry failed for $id: $e');
+          remainingPending.add(id);
+        }
+      }
+      _pendingSyncIds = remainingPending;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_pendingSyncKey, _pendingSyncIds);
+    } catch (e) {
+      debugPrint('Note: Pending sync flush skipped: $e');
+    }
+  }
+
   /// Fetch genuine customer bookings from Supabase and merge with local store.
-  /// Customers only see their own bookings (matching device IDs or phone number).
+  /// Customers only see their own bookings (matching device IDs, phone number, or customerId).
   Future<void> refreshFromCloud() async {
+    await _flushPendingSyncQueue();
+
+    final customerPhoneClean = normalizePhone(_customerPhone);
+    final currentCustId = _customerId.trim();
+
+    // Do not query bookings table if there is no active customer identity or local booking IDs
+    if (customerPhoneClean.isEmpty &&
+        currentCustId.isEmpty &&
+        _myBookingIds.isEmpty) {
+      return;
+    }
+
     try {
       _isSyncing = true;
       notifyListeners();
 
       final supabase = Supabase.instance.client;
-      final response = await supabase
-          .from('bookings')
-          .select()
-          .order('created_at', ascending: false);
+      const int pageSize = 500;
+      int offset = 0;
+      final List<dynamic> allRecords = [];
 
-      final List<dynamic> records = response as List<dynamic>;
-      if (records.isNotEmpty) {
-        final List<BookingModel> remoteBookings = records
+      while (true) {
+        final response = await supabase
+            .from('bookings')
+            .select()
+            .order('created_at', ascending: false)
+            .range(offset, offset + pageSize - 1);
+
+        final page = response as List<dynamic>;
+        allRecords.addAll(page);
+        if (page.length < pageSize) break;
+        offset += pageSize;
+      }
+
+      if (allRecords.isNotEmpty) {
+        final List<BookingModel> remoteBookings = allRecords
             .map((row) =>
                 BookingModel.fromSupabaseMap(row as Map<String, dynamic>))
             .where((b) => !isDummyBooking(b))
             .toList();
 
-        // Ingest genuine customer reviews from completed bookings
-        RatingsService().syncReviewsFromBookings(remoteBookings);
-
-        // Filter: only show bookings belonging to the current customer
-        final customerPhoneClean =
-            _customerPhone.replaceAll(' ', '').replaceAll('+91', '').trim();
-        final currentCustId = _customerId.trim();
-
+        // Filter: strictly retain only bookings belonging to the current customer
         final myRemoteBookings = remoteBookings.where((b) {
           final isMineById = _myBookingIds.contains(b.id);
-          final bookingPhoneClean =
-              b.customerPhone.replaceAll(' ', '').replaceAll('+91', '').trim();
+          final bookingPhoneClean = normalizePhone(b.customerPhone);
           final isMineByPhone = customerPhoneClean.isNotEmpty &&
               bookingPhoneClean.isNotEmpty &&
               bookingPhoneClean == customerPhoneClean;
@@ -225,6 +290,9 @@ class BookingStorage extends ChangeNotifier {
               b.customerId == currentCustId;
           return isMineById || isMineByPhone || isMineByCustId;
         }).toList();
+
+        // Ingest genuine customer reviews from completed bookings
+        RatingsService().syncReviewsFromBookings(myRemoteBookings);
 
         // Merge local and remote
         final Map<String, BookingModel> mergedMap = {};
@@ -279,10 +347,14 @@ class BookingStorage extends ChangeNotifier {
   /// Create a new booking with Pending Approval status and synchronize with Supabase Cloud
   Future<bool> addBooking(BookingModel newBooking) async {
     try {
+      final preparedBooking = newBooking.copyWith(
+        specialInstructions: newBooking.buildEncodedSpecialInstructions(),
+      );
+
       // 1. Add locally first for instant user feedback and offline capability
-      _bookings.insert(0, newBooking);
-      if (!_myBookingIds.contains(newBooking.id)) {
-        _myBookingIds.add(newBooking.id);
+      _bookings.insert(0, preparedBooking);
+      if (!_myBookingIds.contains(preparedBooking.id)) {
+        _myBookingIds.add(preparedBooking.id);
       }
 
       final prefs = await SharedPreferences.getInstance();
@@ -290,20 +362,26 @@ class BookingStorage extends ChangeNotifier {
       await _persistToDisk(prefs);
       notifyListeners();
 
-      // 2. Persist to Supabase Cloud Database using standard schema columns
+      // 2. Persist to Supabase Cloud Database using guaranteed schema columns
       try {
         final supabase = Supabase.instance.client;
         await supabase
             .from('bookings')
-            .insert(newBooking.toSupabaseMap(includeCustomerId: false));
+            .insert(preparedBooking.toSupabaseMap(includeCustomerId: false));
         _lastCloudSyncSuccess = true;
         _lastCloudError = null;
+        _pendingSyncIds.remove(preparedBooking.id);
+        await prefs.setStringList(_pendingSyncKey, _pendingSyncIds);
         debugPrint(
-            'Booking ${newBooking.id} successfully saved to Supabase Cloud with "Pending Approval" status.');
+            'Booking ${preparedBooking.id} successfully saved to Supabase Cloud.');
       } catch (cloudErr) {
-        debugPrint('Supabase cloud insert warning (saved locally): $cloudErr');
+        debugPrint('Supabase cloud insert warning (queued for retry): $cloudErr');
         _lastCloudSyncSuccess = false;
         _lastCloudError = cloudErr.toString();
+        if (!_pendingSyncIds.contains(preparedBooking.id)) {
+          _pendingSyncIds.add(preparedBooking.id);
+          await prefs.setStringList(_pendingSyncKey, _pendingSyncIds);
+        }
       }
 
       return true;
@@ -325,7 +403,6 @@ class BookingStorage extends ChangeNotifier {
       await _persistToDisk(prefs);
       notifyListeners();
 
-      // Update in Supabase
       try {
         final supabase = Supabase.instance.client;
         await supabase
@@ -353,7 +430,6 @@ class BookingStorage extends ChangeNotifier {
       await _persistToDisk(prefs);
       notifyListeners();
 
-      // Update in Supabase
       try {
         final supabase = Supabase.instance.client;
         await supabase
@@ -369,20 +445,194 @@ class BookingStorage extends ChangeNotifier {
     return false;
   }
 
-  /// Cancel an existing booking in Supabase and locally if eligible
-  Future<bool> cancelBooking(String bookingId) async {
+  /// Update advance payment status and/or remaining payment status cleanly
+  Future<bool> updatePaymentBreakdown(
+    String bookingId, {
+    String? advanceStatus,
+    String? paymentStatus,
+  }) async {
     final index = _bookings.indexWhere((b) => b.id == bookingId);
     if (index != -1) {
-      final b = _bookings[index];
-      // Business Rule: Customers cannot cancel bookings that are already in progress or completed
-      if (!b.canCancel) {
-        debugPrint(
-            'Cancellation rejected for ${b.id}: status is "${b.bookingStatus}".');
-        return false;
+      final current = _bookings[index];
+      final next = current.copyWith(
+        advanceStatus: advanceStatus ?? current.advanceStatus,
+        paymentStatus: paymentStatus ?? current.paymentStatus,
+      );
+      final encodedInstructions = next.buildEncodedSpecialInstructions();
+      final finalBooking =
+          next.copyWith(specialInstructions: encodedInstructions);
+
+      _bookings[index] = finalBooking;
+      final prefs = await SharedPreferences.getInstance();
+      await _persistToDisk(prefs);
+      notifyListeners();
+
+      try {
+        final supabase = Supabase.instance.client;
+        await supabase.from('bookings').update({
+          'payment_status': finalBooking.paymentStatus,
+          'special_instructions': encodedInstructions,
+        }).eq('id', bookingId);
+      } catch (cloudErr) {
+        debugPrint('Supabase advance payment update warning: $cloudErr');
       }
-      return updateBookingStatus(bookingId, 'Cancelled');
+      return true;
     }
     return false;
+  }
+
+  /// Cancel an existing booking with customer cancellation reason & refund review status
+  Future<bool> cancelBookingWithReason(
+    String bookingId, {
+    required String reason,
+    bool requestExceptionalReview = false,
+  }) async {
+    final index = _bookings.indexWhere((b) => b.id == bookingId);
+    if (index == -1) return false;
+
+    final b = _bookings[index];
+    if (!b.canCancel) {
+      debugPrint(
+          'Cancellation rejected for ${b.id}: status is "${b.bookingStatus}".');
+      return false;
+    }
+
+    final trimmedReason = reason.trim().isNotEmpty
+        ? reason.trim()
+        : 'Cancelled by customer';
+
+    String nextRefundStatus;
+    if (b.isAdvanceVerified || b.isAdvancePendingVerification) {
+      nextRefundStatus = requestExceptionalReview
+          ? 'Under Review (Exceptional Reason Submitted)'
+          : 'Non-Refundable (Policy Applies)';
+    } else {
+      nextRefundStatus = 'No Advance Paid (₹0 Refund Due)';
+    }
+
+    final next = b.copyWith(
+      bookingStatus: 'Cancelled',
+      cancellationReason: trimmedReason,
+      refundStatus: nextRefundStatus,
+    );
+    final encodedInstructions = next.buildEncodedSpecialInstructions();
+    final updated = next.copyWith(specialInstructions: encodedInstructions);
+
+    _bookings[index] = updated;
+    final prefs = await SharedPreferences.getInstance();
+    await _persistToDisk(prefs);
+    notifyListeners();
+
+    try {
+      final supabase = Supabase.instance.client;
+      await supabase.from('bookings').update({
+        'booking_status': 'Cancelled',
+        'special_instructions': encodedInstructions,
+      }).eq('id', bookingId);
+    } catch (cloudErr) {
+      debugPrint('Supabase cancel update warning (saved locally): $cloudErr');
+    }
+
+    return true;
+  }
+
+  /// Backwards-compatible cancel method
+  Future<bool> cancelBooking(String bookingId) async {
+    return cancelBookingWithReason(
+      bookingId,
+      reason: 'Cancelled by customer',
+      requestExceptionalReview: false,
+    );
+  }
+
+  /// Owner reviews a cancelled booking's refund request
+  Future<bool> updateRefundDecision(
+    String bookingId, {
+    required String refundStatus,
+    String reviewNote = '',
+  }) async {
+    final index = _bookings.indexWhere((b) => b.id == bookingId);
+    if (index == -1) return false;
+
+    final current = _bookings[index];
+    final nextAdvanceStatus = refundStatus.toLowerCase().contains('processed')
+        ? 'Refunded (₹${current.advanceAmount.toStringAsFixed(0)} Returned)'
+        : current.advanceStatus;
+
+    final next = current.copyWith(
+      refundStatus: refundStatus,
+      refundReviewNote: reviewNote.trim(),
+      advanceStatus: nextAdvanceStatus,
+    );
+    final encoded = next.buildEncodedSpecialInstructions();
+    final updated = next.copyWith(specialInstructions: encoded);
+
+    _bookings[index] = updated;
+    final prefs = await SharedPreferences.getInstance();
+    await _persistToDisk(prefs);
+    notifyListeners();
+
+    try {
+      final supabase = Supabase.instance.client;
+      await supabase.from('bookings').update({
+        'special_instructions': encoded,
+      }).eq('id', bookingId);
+    } catch (cloudErr) {
+      debugPrint('Supabase refund review update warning: $cloudErr');
+    }
+    return true;
+  }
+
+  /// Owner assigns/updates worker details (full name, phone, verified status)
+  Future<bool> assignWorkerDetails(
+    String bookingId, {
+    required String workerName,
+    required String workerPhone,
+    required bool isBackgroundVerified,
+  }) async {
+    final index = _bookings.indexWhere((b) => b.id == bookingId);
+    if (index == -1) return false;
+
+    final cleanName = workerName.trim();
+    final cleanPhone = workerPhone.trim();
+    final current = _bookings[index];
+    final next = current.copyWith(
+      workerName: cleanName,
+      workerPhone: cleanPhone,
+      workerBackgroundVerified: cleanName.isNotEmpty ? isBackgroundVerified : false,
+      assignedStaff: cleanName.isNotEmpty ? cleanName : 'Unassigned',
+    );
+    final encoded = next.buildEncodedSpecialInstructions();
+    final updated = next.copyWith(specialInstructions: encoded);
+
+    _bookings[index] = updated;
+    final prefs = await SharedPreferences.getInstance();
+    await _persistToDisk(prefs);
+    notifyListeners();
+
+    try {
+      final supabase = Supabase.instance.client;
+      await supabase.from('bookings').update({
+        'assigned_staff': updated.assignedStaff,
+        'special_instructions': encoded,
+      }).eq('id', bookingId);
+    } catch (cloudErr) {
+      debugPrint('Supabase worker assignment warning: $cloudErr');
+    }
+    return true;
+  }
+
+  /// Sync specialInstructions locally (e.g. after review submission)
+  Future<void> updateLocalSpecialInstructions(
+      String bookingId, String updatedInstructions) async {
+    final index = _bookings.indexWhere((b) => b.id == bookingId);
+    if (index != -1) {
+      _bookings[index] =
+          _bookings[index].copyWith(specialInstructions: updatedInstructions);
+      final prefs = await SharedPreferences.getInstance();
+      await _persistToDisk(prefs);
+      notifyListeners();
+    }
   }
 
   /// Update customer locality
@@ -416,7 +666,6 @@ class BookingStorage extends ChangeNotifier {
     }
     notifyListeners();
 
-    // Re-sync bookings for this phone number or customer ID if provided
     if (_customerPhone.isNotEmpty || _customerId.isNotEmpty) {
       refreshFromCloud();
     }
@@ -430,12 +679,14 @@ class BookingStorage extends ChangeNotifier {
     _customerId = '';
     _bookings = [];
     _myBookingIds = [];
+    _pendingSyncIds = [];
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_userNameKey);
     await prefs.remove(_userPhoneKey);
     await prefs.remove(_userAddressKey);
     await prefs.remove(_userCustomerIdKey);
     await prefs.remove(_myBookingIdsKey);
+    await prefs.remove(_pendingSyncKey);
     await prefs.remove(_storageKey);
     notifyListeners();
   }

@@ -252,100 +252,81 @@ class _ServiceCardState extends State<ServiceCard>
                                                 fontWeight: FontWeight.w500,
                                               ),
                                             ),
-                                            const SizedBox(width: 10),
-                                          ] else ...[
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(
-                                                horizontal: 7,
-                                                vertical: 2.5,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: AppColors.secondarySage
-                                                    .withOpacity(0.22),
-                                                borderRadius:
-                                                    BorderRadius.circular(6),
-                                              ),
-                                              child: const Text(
-                                                'New',
-                                                style: TextStyle(
-                                                  color: AppColors.forestGreen,
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
+                                              const SizedBox(width: 10),
+                                            ],
+                                            const Icon(
+                                              Icons.schedule_rounded,
+                                              size: 13,
+                                              color: AppColors.textMuted,
+                                            ),
+                                            const SizedBox(width: 3),
+                                            Text(
+                                              service.duration,
+                                              style: const TextStyle(
+                                                color: AppColors.textSecondary,
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w600,
                                               ),
                                             ),
-                                            const SizedBox(width: 10),
                                           ],
-                                          const Icon(
-                                            Icons.schedule_rounded,
-                                            size: 13,
-                                            color: AppColors.textMuted,
-                                          ),
-                                          const SizedBox(width: 3),
-                                          Text(
-                                            service.duration,
-                                            style: const TextStyle(
-                                              color: AppColors.textSecondary,
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                        ],
-                                      );
-                                    },
-                                  ),
-                                ],
+                                        );
+                                      },
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+
+                          if (service.shortDescription.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Text(
+                              service.shortDescription,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: AppColors.textSecondary,
+                                fontSize: 13,
+                                height: 1.4,
                               ),
                             ),
                           ],
-                        ),
 
-                        const SizedBox(height: 10),
+                          const SizedBox(height: 16),
+                          const Divider(height: 1, color: AppColors.softBorder),
+                          const SizedBox(height: 14),
 
-                        // Short Description
-                        Text(
-                          service.shortDescription,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: AppColors.textSecondary,
-                            fontSize: 13,
-                            height: 1.4,
-                          ),
-                        ),
-
-                        const SizedBox(height: 16),
-                        const Divider(height: 1, color: AppColors.softBorder),
-                        const SizedBox(height: 14),
-
-                        // Bottom Row: Price & Call to Action Button
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'BASE PRICE',
-                                  style: TextStyle(
-                                    color: AppColors.textMuted,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.6,
+                          // Bottom Row: Price & Call to Action Button
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    service.isPriceConfigured
+                                        ? 'BASE PRICE'
+                                        : 'RATE',
+                                    style: const TextStyle(
+                                      color: AppColors.textMuted,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 0.6,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 1),
-                                Text(
-                                  service.formattedPrice,
-                                  style: const TextStyle(
-                                    color: AppColors.forestGreen,
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w900,
-                                    letterSpacing: -0.4,
+                                  const SizedBox(height: 1),
+                                  Text(
+                                    service.formattedPrice,
+                                    style: TextStyle(
+                                      color: AppColors.forestGreen,
+                                      fontSize:
+                                          service.isPriceConfigured ? 20 : 15,
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: -0.4,
+                                    ),
                                   ),
-                                ),
-                              ],
-                            ),
+                                ],
+                              ),
                             Container(
                               decoration: BoxDecoration(
                                 color: AppColors.forestGreen,

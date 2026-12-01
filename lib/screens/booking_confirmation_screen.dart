@@ -194,11 +194,15 @@ class BookingConfirmationScreen extends StatelessWidget {
                     const SizedBox(height: 12),
                     _buildInfoRow('Location', '${booking.dhuleArea}, Dhule'),
                     const SizedBox(height: 12),
-                    _buildInfoRow('Amount Due', booking.formattedAmount,
+                    _buildInfoRow('Service Total', booking.formattedAmount,
                         isHighlight: true),
                     const SizedBox(height: 12),
+                    _buildInfoRow('Advance (₹100)', booking.advanceStatus),
+                    const SizedBox(height: 12),
                     _buildInfoRow(
-                        'Payment', 'Cash on Delivery (Pay after service)'),
+                        'Remaining Balance', booking.formattedRemainingBalance),
+                    const SizedBox(height: 12),
+                    _buildInfoRow('Balance Mode', booking.paymentMethod),
                   ],
                 ),
               ),
@@ -285,6 +289,7 @@ class BookingConfirmationScreen extends StatelessWidget {
   Widget _buildInfoRow(String label, String value, {bool isHighlight = false}) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           label,
@@ -294,12 +299,18 @@ class BookingConfirmationScreen extends StatelessWidget {
             fontWeight: FontWeight.w500,
           ),
         ),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: isHighlight ? FontWeight.w800 : FontWeight.w700,
-            color: isHighlight ? AppColors.primaryForestGreen : AppColors.darkCharcoal,
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: isHighlight ? FontWeight.w800 : FontWeight.w700,
+              color: isHighlight
+                  ? AppColors.primaryForestGreen
+                  : AppColors.darkCharcoal,
+            ),
           ),
         ),
       ],

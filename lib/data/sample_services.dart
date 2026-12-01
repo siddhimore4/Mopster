@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../config/service_pricing_config.dart';
 import '../models/service_item.dart';
 
 /// Central reusable data source for Mopster services.
 /// NOTE: Configurable for Dhule city. Ratings and reviews are dynamically populated
 /// from genuine customer reviews; no fake default ratings or seed scores are displayed.
 class SampleServices {
-  static const List<ServiceItem> allServices = [
+  static final Map<String, Map<String, dynamic>> _cloudOverrides = {};
+
+  static const List<ServiceItem> _baseServices = [
     // ==========================================
     // 1. CLEANING SERVICES (Dhule Home Services)
     // ==========================================
@@ -296,39 +300,112 @@ class SampleServices {
     ),
 
     // ==========================================
-    // 3. CAR WASHING SERVICES (Dhule Doorstep Detailing)
+    // 3. CAR WASHING SUBCATEGORIES
     // ==========================================
     ServiceItem(
-      id: 'car_wash_doorstep',
-      title: 'Doorstep Car Wash & Detailing',
+      id: 'car_wash_external',
+      title: 'External',
       category: ServiceCategory.carWashing,
-      shortDescription:
-          'Exterior snow foam wash, microfiber wipe, rim scrub, and interior vacuuming at your doorstep.',
-      fullDescription:
-          'Convenient professional car detailing right in your parking spot or home driveway in Dhule. Includes high-pressure snow foam wash, scratch-safe microfiber mitt scrub, spotless rinse, tire & alloy rim polishing, interior seat and carpet vacuuming, dashboard sanitization, and streak-free window cleaning.',
-      basePrice: 599.0,
-      duration: '45 - 60 mins',
+      shortDescription: '',
+      fullDescription: '',
+      basePrice: ServicePricingConfig.carWashExternalBasePrice,
+      duration: ServicePricingConfig.carWashExternalDuration,
       rating: null,
       reviewCount: 0,
-      inclusions: [
-        'Exterior high-pressure snow foam wash & clean rinse',
-        'Gentle microfiber scratch-safe hand wash & dry',
-        'Tire & alloy wheel degreasing with silicone tire polish',
-        'Interior dry vacuuming of seats, floor mats & boot',
-        'Dashboard, steering column & console sanitizing wipe',
-        'All exterior & interior windshield streak-free shine',
-      ],
-      exclusions: [
-        'Underbody mechanical degreasing & lift work',
-        'Paint touch-up, scratch buffing & dent removal',
-        'Interior roof fabric wet shampooing',
-      ],
+      inclusions: [],
+      exclusions: [],
       icon: Icons.local_car_wash_rounded,
-      tag: 'Doorstep Special',
-      isPopular: true,
+      tag: '',
+      isPopular: false,
       imageAsset: 'assets/images/services/car_wash.jpg',
     ),
+
+    ServiceItem(
+      id: 'car_wash_deep',
+      title: 'Deep Cleaning',
+      category: ServiceCategory.carWashing,
+      shortDescription: '',
+      fullDescription: '',
+      basePrice: ServicePricingConfig.carWashDeepBasePrice,
+      duration: ServicePricingConfig.carWashDeepDuration,
+      rating: null,
+      reviewCount: 0,
+      inclusions: [],
+      exclusions: [],
+      icon: Icons.directions_car_filled_rounded,
+      tag: '',
+      isPopular: false,
+      imageAsset: 'assets/images/services/car_wash_deep.jpg',
+    ),
+
+    // ==========================================
+    // 4. SOLAR CLEANING
+    // ==========================================
+    ServiceItem(
+      id: 'solar_cleaning',
+      title: 'Solar Cleaning',
+      category: ServiceCategory.solarCleaning,
+      shortDescription: '',
+      fullDescription: '',
+      basePrice: ServicePricingConfig.solarCleaningBasePrice,
+      duration: ServicePricingConfig.solarCleaningDuration,
+      rating: null,
+      reviewCount: 0,
+      inclusions: [],
+      exclusions: [],
+      icon: Icons.solar_power_rounded,
+      tag: '',
+      isPopular: false,
+      imageAsset: 'assets/images/services/solar_cleaning.jpg',
+    ),
   ];
+
+  /// All configured services, applying any live owner pricing overrides from Supabase
+  /// (never importing fake ratings or review counts).
+  static List<ServiceItem> get allServices {
+    if (_cloudOverrides.isEmpty) return _baseServices;
+    return _baseServices.map((s) {
+      final override = _cloudOverrides[s.id];
+      if (override == null) return s;
+      final cloudPrice = (override['base_price'] as num?)?.toDouble();
+      final cloudDesc = override['short_description'] as String?;
+      final cloudFull = override['full_description'] as String?;
+      final cloudDuration = override['duration'] as String?;
+      return s.copyWith(
+        basePrice: (cloudPrice != null && cloudPrice > 0) ? cloudPrice : s.basePrice,
+        shortDescription:
+            (cloudDesc != null && cloudDesc.trim().isNotEmpty) ? cloudDesc : s.shortDescription,
+        fullDescription:
+            (cloudFull != null && cloudFull.trim().isNotEmpty) ? cloudFull : s.fullDescription,
+        duration: (cloudDuration != null && cloudDuration.trim().isNotEmpty)
+            ? cloudDuration
+            : s.duration,
+      );
+    }).toList();
+  }
+
+  /// Fetch owner-configured service rates/descriptions from Supabase `services` table.
+  /// Strictly ignores `rating` and `review_count` columns on `services` so fake seed
+  /// scores can never leak into the UI.
+  static Future<void> syncFromCloud() async {
+    try {
+      final supabase = Supabase.instance.client;
+      final res = await supabase
+          .from('services')
+          .select('id, base_price, duration, short_description, full_description');
+      final list = res as List<dynamic>;
+      for (final row in list) {
+        if (row is Map<String, dynamic>) {
+          final id = row['id']?.toString();
+          if (id != null && id.isNotEmpty) {
+            _cloudOverrides[id] = row;
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('Note: Service pricing cloud sync skipped: $e');
+    }
+  }
 
   /// Get cleaning services only
   static List<ServiceItem> get cleaningServices =>
@@ -338,11 +415,15 @@ class SampleServices {
   static List<ServiceItem> get gardeningServices =>
       allServices.where((s) => s.category == ServiceCategory.gardening).toList();
 
-  /// Get car washing services only
+  /// Get car washing subcategories only (strictly External & Deep Cleaning)
   static List<ServiceItem> get carWashingServices =>
       allServices.where((s) => s.category == ServiceCategory.carWashing).toList();
 
-  /// Get popular services for home screen showcase
+  /// Get solar cleaning services only
+  static List<ServiceItem> get solarCleaningServices =>
+      allServices.where((s) => s.category == ServiceCategory.solarCleaning).toList();
+
+  /// Get popular services
   static List<ServiceItem> get popularServices =>
       allServices.where((s) => s.isPopular).toList();
 

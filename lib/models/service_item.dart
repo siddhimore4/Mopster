@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-enum ServiceCategory { cleaning, gardening, carWashing }
+enum ServiceCategory { cleaning, gardening, carWashing, solarCleaning }
 
 class ServiceItem {
   final String id;
@@ -37,7 +37,10 @@ class ServiceItem {
     this.imageAsset,
   });
 
-  String get formattedPrice => '₹${basePrice.toStringAsFixed(0)}';
+  bool get isPriceConfigured => basePrice > 0;
+
+  String get formattedPrice =>
+      isPriceConfigured ? '₹${basePrice.toStringAsFixed(0)}' : 'Price on Request';
 
   bool get hasRatings => rating != null && reviewCount > 0;
 
@@ -49,6 +52,8 @@ class ServiceItem {
         return 'Gardening Care';
       case ServiceCategory.carWashing:
         return 'Car Washing';
+      case ServiceCategory.solarCleaning:
+        return 'Solar Cleaning';
     }
   }
 
@@ -57,4 +62,31 @@ class ServiceItem {
       (imageAsset != null && imageAsset!.isNotEmpty)
           ? imageAsset!
           : 'assets/images/services/$id.jpg';
+
+  ServiceItem copyWith({
+    String? shortDescription,
+    String? fullDescription,
+    double? basePrice,
+    String? duration,
+    List<String>? inclusions,
+    List<String>? exclusions,
+  }) {
+    return ServiceItem(
+      id: id,
+      title: title,
+      category: category,
+      shortDescription: shortDescription ?? this.shortDescription,
+      fullDescription: fullDescription ?? this.fullDescription,
+      basePrice: basePrice ?? this.basePrice,
+      duration: duration ?? this.duration,
+      rating: rating,
+      reviewCount: reviewCount,
+      inclusions: inclusions ?? this.inclusions,
+      exclusions: exclusions ?? this.exclusions,
+      icon: icon,
+      tag: tag,
+      isPopular: isPopular,
+      imageAsset: imageAsset,
+    );
+  }
 }

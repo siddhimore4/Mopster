@@ -34,8 +34,12 @@ void main() {
       expect(gardeningTitles, contains('Plant Potting & Repotting'));
     });
 
-    test('Verifies prices are reasonable in ₹ and inclusions exist', () {
-      for (final service in SampleServices.allServices) {
+    test('Verifies prices are reasonable in ₹ and inclusions exist for configured services', () {
+      final configuredServices = [
+        ...SampleServices.cleaningServices,
+        ...SampleServices.gardeningServices,
+      ];
+      for (final service in configuredServices) {
         expect(service.basePrice, greaterThan(0));
         expect(service.formattedPrice.startsWith('₹'), isTrue);
         expect(service.inclusions.isNotEmpty, isTrue);

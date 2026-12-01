@@ -65,12 +65,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   String _searchQuery = '';
   String _customerSearchQuery = '';
 
-  final List<String> _dhuleWorkers = [
-    'Unassigned / Pending Team Allocation',
-    'Mopster Core Team (Dhule Operations)',
-    'Owner Fulfilled (Self)',
-  ];
-
   RealtimeChannel? _realtimeChannel;
 
   @override
@@ -124,13 +118,22 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     try {
       final supabase = Supabase.instance.client;
 
-      // 1. Fetch genuine bookings directly from Supabase (sorted newest first)
-      final bookingsRes = await supabase
-          .from('bookings')
-          .select()
-          .order('created_at', ascending: false);
+      // 1. Fetch genuine bookings with pagination (avoids PostgREST 1,000-row cap)
+      const int pageSize = 500;
+      int offset = 0;
+      final List<dynamic> bookingsList = [];
+      while (true) {
+        final bookingsRes = await supabase
+            .from('bookings')
+            .select()
+            .order('created_at', ascending: false)
+            .range(offset, offset + pageSize - 1);
+        final page = bookingsRes as List<dynamic>;
+        bookingsList.addAll(page);
+        if (page.length < pageSize) break;
+        offset += pageSize;
+      }
 
-      final List<dynamic> bookingsList = bookingsRes as List<dynamic>;
       _bookings = bookingsList
           .map((b) => BookingModel.fromSupabaseMap(b as Map<String, dynamic>))
           .where((b) => !BookingStorage.isDummyBooking(b))
@@ -292,29 +295,54 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     }
   }
 
-  Future<void> _assignWorker(String bookingId, String workerName) async {
+  Future<void> _assignWorkerDetails(
+    BookingModel booking, {
+    required String workerName,
+    required String workerPhone,
+    required bool isBackgroundVerified,
+  }) async {
     try {
-      final supabase = Supabase.instance.client;
-      await supabase
-          .from('bookings')
-          .update({'assigned_staff': workerName}).eq('id', bookingId);
+      final cleanName = workerName.trim();
+      final cleanPhone = workerPhone.trim();
+      final next = booking.copyWith(
+        workerName: cleanName,
+        workerPhone: cleanPhone,
+        workerBackgroundVerified:
+            cleanName.isNotEmpty ? isBackgroundVerified : false,
+        assignedStaff: cleanName.isNotEmpty ? cleanName : 'Unassigned',
+      );
+      final encodedInstructions = next.buildEncodedSpecialInstructions();
+      final updated = next.copyWith(specialInstructions: encodedInstructions);
 
-      // Update local state
+      final supabase = Supabase.instance.client;
+      await supabase.from('bookings').update({
+        'assigned_staff': updated.assignedStaff,
+        'special_instructions': encodedInstructions,
+      }).eq('id', booking.id);
+
       setState(() {
-        final idx = _bookings.indexWhere((b) => b.id == bookingId);
+        final idx = _bookings.indexWhere((b) => b.id == booking.id);
         if (idx != -1) {
-          _bookings[idx] = _bookings[idx].copyWith(assignedStaff: workerName);
+          _bookings[idx] = updated;
         }
       });
 
-      // Synchronize BookingStorage
-      BookingStorage().refreshFromCloud();
+      await BookingStorage().assignWorkerDetails(
+        booking.id,
+        workerName: cleanName,
+        workerPhone: cleanPhone,
+        isBackgroundVerified: isBackgroundVerified,
+      );
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: AppColors.primaryMintDark,
-          content: Text('Assigned $workerName to booking $bookingId'),
+          content: Text(
+            cleanName.isNotEmpty
+                ? 'Assigned $cleanName to booking ${booking.id}'
+                : 'Cleared worker assignment for booking ${booking.id}',
+          ),
         ),
       );
     } catch (e) {
@@ -328,31 +356,43 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     }
   }
 
-  Future<void> _updatePaymentStatus(
-      String bookingId, String newPaymentStatus) async {
+  Future<void> _updatePaymentBreakdown(
+    BookingModel booking, {
+    String? advanceStatus,
+    String? paymentStatus,
+  }) async {
     try {
+      final next = booking.copyWith(
+        advanceStatus: advanceStatus ?? booking.advanceStatus,
+        paymentStatus: paymentStatus ?? booking.paymentStatus,
+      );
+      final encodedInstructions = next.buildEncodedSpecialInstructions();
+      final updated = next.copyWith(specialInstructions: encodedInstructions);
+
       final supabase = Supabase.instance.client;
-      await supabase
-          .from('bookings')
-          .update({'payment_status': newPaymentStatus}).eq('id', bookingId);
+      await supabase.from('bookings').update({
+        'payment_status': updated.paymentStatus,
+        'special_instructions': encodedInstructions,
+      }).eq('id', booking.id);
 
-      // Synchronize BookingStorage local store
-      await BookingStorage().updatePaymentStatus(bookingId, newPaymentStatus);
+      await BookingStorage().updatePaymentBreakdown(
+        booking.id,
+        advanceStatus: updated.advanceStatus,
+        paymentStatus: updated.paymentStatus,
+      );
 
-      // Update local state
       setState(() {
-        final idx = _bookings.indexWhere((b) => b.id == bookingId);
+        final idx = _bookings.indexWhere((b) => b.id == booking.id);
         if (idx != -1) {
-          _bookings[idx] =
-              _bookings[idx].copyWith(paymentStatus: newPaymentStatus);
+          _bookings[idx] = updated;
         }
       });
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
+        const SnackBar(
           backgroundColor: AppColors.primaryMintDark,
-          content: Text('Payment status updated to "$newPaymentStatus"'),
+          content: Text('Payment details updated in Supabase'),
         ),
       );
     } catch (e) {
@@ -360,7 +400,60 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: AppColors.statusCancelled,
-          content: Text('Failed to update payment status: $e'),
+          content: Text('Failed to update payment details: $e'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _updateRefundDecision(
+    BookingModel booking, {
+    required String refundStatus,
+    String reviewNote = '',
+  }) async {
+    try {
+      final nextAdvanceStatus = refundStatus.toLowerCase().contains('processed')
+          ? 'Refunded (₹${booking.advanceAmount.toStringAsFixed(0)} Returned)'
+          : booking.advanceStatus;
+      final next = booking.copyWith(
+        refundStatus: refundStatus,
+        refundReviewNote: reviewNote.trim(),
+        advanceStatus: nextAdvanceStatus,
+      );
+      final encodedInstructions = next.buildEncodedSpecialInstructions();
+      final updated = next.copyWith(specialInstructions: encodedInstructions);
+
+      final supabase = Supabase.instance.client;
+      await supabase.from('bookings').update({
+        'special_instructions': encodedInstructions,
+      }).eq('id', booking.id);
+
+      await BookingStorage().updateRefundDecision(
+        booking.id,
+        refundStatus: refundStatus,
+        reviewNote: reviewNote,
+      );
+
+      setState(() {
+        final idx = _bookings.indexWhere((b) => b.id == booking.id);
+        if (idx != -1) {
+          _bookings[idx] = updated;
+        }
+      });
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.primaryMintDark,
+          content: Text('Refund review updated: $refundStatus'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.statusCancelled,
+          content: Text('Failed to update refund review: $e'),
         ),
       );
     }
@@ -553,8 +646,336 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   }
 
   void _showAssignWorkerDialog(BookingModel booking) {
-    final customWorkerCtrl = TextEditingController();
+    final nameCtrl = TextEditingController(text: booking.effectiveWorkerName);
+    final phoneCtrl = TextEditingController(text: booking.workerPhone);
+    bool isBgVerified = booking.workerBackgroundVerified;
+    String? errorMsg;
 
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (dialogCtx, setDialogState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20)),
+              title: Text(
+                'Assign Professional • ${booking.id}',
+                style:
+                    const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Service: ${booking.serviceTitle}\nLocality: ${booking.dhuleArea}, Dhule',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.textSecondary,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: nameCtrl,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: InputDecoration(
+                        labelText: 'Worker Full Name *',
+                        hintText: 'Enter assigned professional full name',
+                        isDense: true,
+                        prefixIcon: const Icon(Icons.person_outline_rounded,
+                            size: 18, color: AppColors.primaryMintDark),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: phoneCtrl,
+                      keyboardType: TextInputType.phone,
+                      decoration: InputDecoration(
+                        labelText: 'Contact Phone Number *',
+                        hintText: 'e.g. +91 9XXXXXXXXX',
+                        isDense: true,
+                        prefixIcon: const Icon(Icons.phone_outlined,
+                            size: 18, color: AppColors.primaryMintDark),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: AppColors.lightBeige,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.softBorder),
+                      ),
+                      child: Material(
+                        color: Colors.transparent,
+                        borderRadius: BorderRadius.circular(12),
+                        child: CheckboxListTile(
+                          value: isBgVerified,
+                          onChanged: (val) {
+                            setDialogState(() {
+                              isBgVerified = val ?? false;
+                            });
+                          },
+                          activeColor: AppColors.primaryForestGreen,
+                          contentPadding:
+                              const EdgeInsets.symmetric(horizontal: 10),
+                          title: const Text(
+                            'Background Check Verified',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.darkCharcoal,
+                            ),
+                          ),
+                          subtitle: const Text(
+                            'Enable ONLY after genuine background verification has been completed and confirmed.',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.mutedGreyText,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (errorMsg != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        errorMsg!,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.statusCancelled,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                if (booking.hasAssignedWorker)
+                  TextButton(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _assignWorkerDetails(
+                        booking,
+                        workerName: '',
+                        workerPhone: '',
+                        isBackgroundVerified: false,
+                      );
+                    },
+                    child: const Text(
+                      'Unassign',
+                      style: TextStyle(color: AppColors.statusCancelled),
+                    ),
+                  ),
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  onPressed: () {
+                    final wName = nameCtrl.text.trim();
+                    final wPhone = phoneCtrl.text.trim();
+                    if (wName.isEmpty || wPhone.isEmpty) {
+                      setDialogState(() {
+                        errorMsg =
+                            'Please enter both worker full name and contact phone.';
+                      });
+                      return;
+                    }
+                    Navigator.pop(ctx);
+                    _assignWorkerDetails(
+                      booking,
+                      workerName: wName,
+                      workerPhone: wPhone,
+                      isBackgroundVerified: isBgVerified,
+                    );
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primaryMintDark,
+                    foregroundColor: Colors.white,
+                  ),
+                  child: const Text('Save Worker'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _showPaymentDialog(BookingModel booking) {
+    final nowStr = DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now());
+    final balText = booking.isTotalAmountConfigured
+        ? '₹${booking.remainingBalance.toStringAsFixed(0)}'
+        : 'Confirmed Rate - ₹100';
+
+    showDialog(
+      context: context,
+      builder: (ctx) {
+        return SimpleDialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: Text(
+            'Advance & Balance • ${booking.id}',
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+          ),
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+              child: Text(
+                'Total: ${booking.formattedAmount}\n'
+                'Advance (₹100): ${booking.advanceStatus}\n'
+                '${booking.advanceReference.isNotEmpty ? 'UPI Ref: ${booking.advanceReference}\n' : ''}'
+                'Remaining Balance: $balText\n'
+                'Payment Status: ${booking.paymentStatus}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textSecondary,
+                  height: 1.45,
+                ),
+              ),
+            ),
+            const Divider(height: 16),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+              child: Text(
+                '1. ₹100 PRE-BOOKING ADVANCE',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.primaryForestGreen,
+                ),
+              ),
+            ),
+            SimpleDialogOption(
+              onPressed: () {
+                Navigator.pop(ctx);
+                final balPart = booking.isRemainingPaid
+                    ? 'Paid'
+                    : (booking.isTotalAmountConfigured
+                        ? '₹${booking.remainingBalance.toStringAsFixed(0)} Pending'
+                        : 'Pending Quote');
+                _updatePaymentBreakdown(
+                  booking,
+                  advanceStatus: 'Paid (₹100 Verified on $nowStr)',
+                  paymentStatus: 'Advance: Verified ₹100 | Balance: $balPart',
+                );
+              },
+              child: Row(
+                children: const [
+                  Icon(Icons.verified_rounded,
+                      color: AppColors.statusConfirmed, size: 20),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Verify & Mark ₹100 Advance Paid',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SimpleDialogOption(
+              onPressed: () {
+                Navigator.pop(ctx);
+                final balPart = booking.isRemainingPaid
+                    ? 'Paid'
+                    : (booking.isTotalAmountConfigured
+                        ? '₹${booking.remainingBalance.toStringAsFixed(0)} Pending'
+                        : 'Pending Quote');
+                _updatePaymentBreakdown(
+                  booking,
+                  advanceStatus: 'Unpaid (₹100 Due)',
+                  paymentStatus: 'Advance: Unpaid (₹100 Due) | Balance: $balPart',
+                );
+              },
+              child: Row(
+                children: const [
+                  Icon(Icons.hourglass_empty_rounded,
+                      color: AppColors.textMuted, size: 20),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Text('Mark ₹100 Advance Unpaid'),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 16),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+              child: Text(
+                '2. REMAINING BALANCE (AFTER SERVICE)',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.primaryForestGreen,
+                ),
+              ),
+            ),
+            SimpleDialogOption(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _updatePaymentBreakdown(
+                  booking,
+                  paymentStatus:
+                      'Advance: ${booking.advanceStatus} | Balance: Paid via Direct UPI ($nowStr)',
+                );
+              },
+              child: Row(
+                children: const [
+                  Icon(Icons.qr_code_2_rounded,
+                      color: AppColors.primaryMintDark, size: 20),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Mark Balance Paid via Direct UPI',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SimpleDialogOption(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _updatePaymentBreakdown(
+                  booking,
+                  paymentStatus:
+                      'Advance: ${booking.advanceStatus} | Balance: Paid via Cash ($nowStr)',
+                );
+              },
+              child: Row(
+                children: const [
+                  Icon(Icons.payments_rounded,
+                      color: Color(0xFF0D9488), size: 20),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Mark Balance Paid via Cash',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  void _showRefundReviewDialog(BookingModel booking) {
+    final noteCtrl = TextEditingController(text: booking.refundReviewNote);
     showDialog(
       context: context,
       builder: (ctx) {
@@ -562,7 +983,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           title: Text(
-            'Assign Specialist to ${booking.id}',
+            'Cancellation & Refund Review • ${booking.id}',
             style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
           ),
           content: SingleChildScrollView(
@@ -571,58 +992,24 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Service: ${booking.serviceTitle}\nLocality: ${booking.dhuleArea}, Dhule',
+                  'Customer Reason:\n${booking.cancellationReason.isNotEmpty ? booking.cancellationReason : "No reason specified"}\n\n'
+                  'Advance Status: ${booking.advanceStatus}\n'
+                  'Current Refund Status: ${booking.refundStatus.isNotEmpty ? booking.refundStatus : "Non-Refundable (Policy Applies)"}',
                   style: const TextStyle(
-                    fontSize: 13,
+                    fontSize: 12.5,
                     color: AppColors.textSecondary,
-                    height: 1.4,
+                    height: 1.45,
                   ),
                 ),
                 const SizedBox(height: 14),
-                const Text(
-                  'Choose from local Dhule staff:',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.charcoal,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                ..._dhuleWorkers.map((worker) {
-                  return ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    leading: const Icon(Icons.person_rounded,
-                        color: AppColors.primaryMint, size: 20),
-                    title: Text(worker, style: const TextStyle(fontSize: 13)),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      _assignWorker(booking.id, worker);
-                    },
-                  );
-                }),
-                const SizedBox(height: 12),
-                const Divider(color: AppColors.divider),
-                const SizedBox(height: 8),
                 TextField(
-                  controller: customWorkerCtrl,
+                  controller: noteCtrl,
+                  maxLines: 2,
                   decoration: InputDecoration(
-                    hintText: 'Or enter worker name...',
-                    hintStyle: const TextStyle(fontSize: 12),
-                    isDense: true,
+                    labelText: 'Owner Review Note (visible to customer)',
+                    hintText: 'Optional explanation for refund decision...',
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    suffixIcon: IconButton(
-                      icon: const Icon(Icons.check_rounded,
-                          color: AppColors.primaryMint),
-                      onPressed: () {
-                        if (customWorkerCtrl.text.trim().isNotEmpty) {
-                          Navigator.pop(ctx);
-                          _assignWorker(
-                              booking.id, customWorkerCtrl.text.trim());
-                        }
-                      },
+                      borderRadius: BorderRadius.circular(12),
                     ),
                   ),
                 ),
@@ -632,94 +1019,50 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
+              child: const Text('Close'),
             ),
-          ],
-        );
-      },
-    );
-  }
-
-  void _showPaymentDialog(BookingModel booking) {
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        final nowStr =
-            DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now());
-        return SimpleDialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Text(
-            'Record Payment for ${booking.id}',
-            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
-          ),
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
-              child: Text(
-                'Total Amount: ₹${booking.totalAmount.toStringAsFixed(0)}\n'
-                'Selected Method: ${booking.paymentMethod}\n'
-                'Current Status: ${booking.paymentStatus}',
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.textSecondary,
-                  height: 1.4,
-                ),
-              ),
-            ),
-            const Divider(height: 16),
-            SimpleDialogOption(
+            TextButton(
               onPressed: () {
                 Navigator.pop(ctx);
-                _updatePaymentStatus(
-                    booking.id, 'Paid via Direct UPI ($nowStr)');
+                _updateRefundDecision(
+                  booking,
+                  refundStatus: 'Declined (Non-Refundable Policy Applies)',
+                  reviewNote: noteCtrl.text,
+                );
               },
-              child: Row(
-                children: const [
-                  Icon(Icons.qr_code_2_rounded,
-                      color: AppColors.primaryMintDark, size: 20),
-                  SizedBox(width: 12),
-                  Text(
-                    'Mark as Paid via Direct UPI',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                ],
+              child: const Text(
+                'Decline Refund',
+                style: TextStyle(color: AppColors.statusCancelled),
               ),
             ),
-            SimpleDialogOption(
+            TextButton(
               onPressed: () {
                 Navigator.pop(ctx);
-                _updatePaymentStatus(booking.id, 'Paid via Cash ($nowStr)');
+                _updateRefundDecision(
+                  booking,
+                  refundStatus: 'Refund Approved (Pending Processing)',
+                  reviewNote: noteCtrl.text,
+                );
               },
-              child: Row(
-                children: const [
-                  Icon(Icons.payments_rounded,
-                      color: Color(0xFF0D9488), size: 20),
-                  SizedBox(width: 12),
-                  Text(
-                    'Mark as Paid via Cash',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                ],
+              child: const Text(
+                'Approve Refund',
+                style: TextStyle(color: AppColors.primaryForestGreen),
               ),
             ),
-            SimpleDialogOption(
+            ElevatedButton(
               onPressed: () {
                 Navigator.pop(ctx);
-                _updatePaymentStatus(
-                    booking.id, 'Pending (Pay upon completion)');
+                _updateRefundDecision(
+                  booking,
+                  refundStatus: 'Refund Processed (₹100 Returned)',
+                  reviewNote: noteCtrl.text,
+                );
               },
-              child: Row(
-                children: const [
-                  Icon(Icons.hourglass_empty_rounded,
-                      color: AppColors.textMuted, size: 20),
-                  SizedBox(width: 12),
-                  Text(
-                    'Reset to Payment Pending',
-                    style: TextStyle(color: AppColors.textSecondary),
-                  ),
-                ],
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primaryForestGreen,
+                foregroundColor: Colors.white,
               ),
+              child: const Text('Mark Refund Processed'),
             ),
           ],
         );
@@ -941,8 +1284,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
 
       bool matchesCategory = true;
       if (_selectedCategoryFilter != 'All') {
-        matchesCategory = b.serviceCategory.trim().toLowerCase() ==
-            _selectedCategoryFilter.trim().toLowerCase();
+        final cat = b.serviceCategory.trim().toLowerCase();
+        if (_selectedCategoryFilter == 'Solar Cleaning') {
+          matchesCategory = cat.contains('solar');
+        } else if (_selectedCategoryFilter == 'Car Washing') {
+          matchesCategory = cat.contains('car');
+        } else if (_selectedCategoryFilter == 'Gardening') {
+          matchesCategory = cat.contains('garden');
+        } else if (_selectedCategoryFilter == 'Cleaning') {
+          matchesCategory =
+              cat.contains('clean') && !cat.contains('solar') && !cat.contains('car');
+        }
       }
 
       bool matchesDate = true;
@@ -1535,7 +1887,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                   ],
                 ),
               ),
-              ...['All', 'Cleaning', 'Gardening'].map((cat) {
+              ...['All', 'Cleaning', 'Gardening', 'Car Washing', 'Solar Cleaning']
+                  .map((cat) {
                 final isSelected = _selectedCategoryFilter == cat;
                 return Padding(
                   padding: const EdgeInsets.only(right: 6.0),
@@ -1760,9 +2113,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               ),
               const SizedBox(width: 10),
               Text(
-                '₹${booking.totalAmount.toStringAsFixed(0)}',
-                style: const TextStyle(
-                  fontSize: 18,
+                booking.formattedAmount,
+                style: TextStyle(
+                  fontSize: booking.isTotalAmountConfigured ? 18 : 13,
                   fontWeight: FontWeight.w900,
                   color: AppColors.primaryMintDark,
                 ),
@@ -1835,7 +2188,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                     ),
                   ],
                 ),
-                if (booking.specialInstructions.isNotEmpty) ...[
+                if (booking.displayInstructions.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Row(
                     children: [
@@ -1844,7 +2197,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          'Note: ${booking.specialInstructions}',
+                          'Note: ${booking.displayInstructions}',
                           style: const TextStyle(
                             fontSize: 11,
                             fontStyle: FontStyle.italic,
@@ -1987,38 +2340,141 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
 
           const SizedBox(height: 12),
 
-          // Assigned Staff & Actions
+          // Cancellation Reason & Refund Review Section (Requirement 7)
+          if (booking.isCancelled) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF2F2),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFFECACA)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Cancellation & Refund Review',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF991B1B),
+                        ),
+                      ),
+                      OutlinedButton(
+                        onPressed: () => _showRefundReviewDialog(booking),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF991B1B),
+                          side: const BorderSide(color: Color(0xFFFCA5A5)),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 4),
+                          minimumSize: const Size(60, 28),
+                        ),
+                        child: const Text('Review Refund',
+                            style: TextStyle(
+                                fontSize: 11, fontWeight: FontWeight.w700)),
+                      ),
+                    ],
+                  ),
+                  if (booking.cancellationReason.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Reason: ${booking.cancellationReason}',
+                      style: const TextStyle(
+                          fontSize: 11.5, color: Color(0xFF7F1D1D)),
+                    ),
+                  ],
+                  const SizedBox(height: 4),
+                  Text(
+                    'Refund Status: ${booking.refundStatus.isNotEmpty ? booking.refundStatus : "Non-Refundable (Policy Applies)"}',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF7F1D1D),
+                    ),
+                  ),
+                  if (booking.refundReviewNote.isNotEmpty)
+                    Text(
+                      'Note: ${booking.refundReviewNote}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontStyle: FontStyle.italic,
+                        color: Color(0xFF7F1D1D),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+
+          // Assigned Staff & Actions (Requirement 10)
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              // Assigned Specialist Badge
+              // Assigned Professional Details
               Expanded(
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.badge_outlined,
-                        size: 16, color: AppColors.primaryMintDark),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        booking.assignedStaff,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.charcoal,
+                    Row(
+                      children: [
+                        const Icon(Icons.badge_outlined,
+                            size: 16, color: AppColors.primaryMintDark),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            booking.hasAssignedWorker
+                                ? '${booking.effectiveWorkerName}${booking.workerPhone.isNotEmpty ? " • ${booking.workerPhone}" : ""}'
+                                : 'No worker assigned yet',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: booking.hasAssignedWorker
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: booking.hasAssignedWorker
+                                  ? AppColors.charcoal
+                                  : AppColors.textSecondary,
+                            ),
+                          ),
                         ),
-                      ),
+                      ],
                     ),
+                    if (booking.hasAssignedWorker &&
+                        booking.workerBackgroundVerified) ...[
+                      const SizedBox(height: 3),
+                      Row(
+                        children: const [
+                          Icon(Icons.verified_user_rounded,
+                              size: 12, color: Color(0xFF15803D)),
+                          SizedBox(width: 4),
+                          Text(
+                            'Background Verified',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF15803D),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
 
-              // Assign Staff Button
+              // Assign Worker Button
               OutlinedButton.icon(
                 onPressed: () => _showAssignWorkerDialog(booking),
                 icon: const Icon(Icons.person_add_alt_1_rounded, size: 14),
-                label: const Text('Assign Staff',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                label: Text(
+                  booking.hasAssignedWorker ? 'Update Worker' : 'Assign Worker',
+                  style: const TextStyle(
+                      fontSize: 11, fontWeight: FontWeight.w700),
+                ),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.primaryMintDark,
                   side: const BorderSide(color: AppColors.primaryMint),
@@ -2037,7 +2493,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           const Divider(height: 1, color: AppColors.divider),
           const SizedBox(height: 10),
 
-          // Payment Status & Method Row (Requirement 4)
+          // Advance & Balance Payment Status Row (Requirement 6)
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -2069,24 +2525,32 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                       ],
                     ),
                     const SizedBox(height: 4),
+                    Text(
+                      'Adv ₹100: ${booking.advanceStatus}${booking.advanceReference.isNotEmpty ? " (Ref: ${booking.advanceReference})" : ""}',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        color: booking.isAdvanceVerified
+                            ? const Color(0xFF065F46)
+                            : const Color(0xFF92400E),
+                      ),
+                    ),
+                    const SizedBox(height: 3),
                     Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
-                        color:
-                            booking.paymentStatus.toLowerCase().contains('paid')
-                                ? const Color(0xFFD1FAE5)
-                                : const Color(0xFFFEF3C7),
+                        color: booking.isRemainingPaid
+                            ? const Color(0xFFD1FAE5)
+                            : const Color(0xFFFEF3C7),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
-                        booking.paymentStatus,
+                        'Bal: ${booking.formattedRemainingBalance} • ${booking.paymentStatus}',
                         style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w800,
-                          color: booking.paymentStatus
-                                  .toLowerCase()
-                                  .contains('paid')
+                          color: booking.isRemainingPaid
                               ? const Color(0xFF065F46)
                               : const Color(0xFF92400E),
                         ),
@@ -2096,11 +2560,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                 ),
               ),
               const SizedBox(width: 8),
-              // Record / Update Payment Button
               OutlinedButton.icon(
                 onPressed: () => _showPaymentDialog(booking),
                 icon: const Icon(Icons.currency_rupee_rounded, size: 14),
-                label: const Text('Record Payment',
+                label: const Text('Verify / Pay',
                     style:
                         TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
                 style: OutlinedButton.styleFrom(
