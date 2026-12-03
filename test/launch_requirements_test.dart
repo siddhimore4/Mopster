@@ -8,18 +8,25 @@ import 'package:mopster/models/service_item.dart';
 import 'package:mopster/screens/booking_details_screen.dart';
 import 'package:mopster/screens/booking_summary_screen.dart';
 import 'package:mopster/screens/home_screen.dart';
+import 'package:mopster/screens/service_detail_screen.dart';
 import 'package:mopster/screens/services_list_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
+    SampleServices.clearPriceOverrides();
     await BookingStorage().clearCustomerProfile();
     await BookingStorage().init();
   });
 
-  group('Launch Requirements End-to-End Verification', () {
-    testWidgets('Home page shows ONLY the 4 service categories without extra promo sections',
+  tearDown(() {
+    SampleServices.clearPriceOverrides();
+  });
+
+  group('Launch Requirements & Home Layout Verification', () {
+    testWidgets(
+        'HomeScreen displays reference layout structure with Mopster content only and no fake promos/ratings',
         (WidgetTester tester) async {
       await tester.pumpWidget(
         const MaterialApp(
@@ -28,19 +35,26 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Categories present
-      expect(find.text('Home Cleaning'), findsOneWidget);
+      // Top location + search bar + Mopster hero + 4 categories grid
+      expect(find.textContaining('Dhule'), findsWidgets);
+      expect(find.byType(TextField), findsOneWidget);
+      expect(find.text('Service Categories'), findsOneWidget);
+      expect(find.text('Home Cleaning'), findsWidgets);
       expect(find.text('Gardening Care'), findsOneWidget);
-      expect(find.text('Car Washing'), findsOneWidget);
-      expect(find.text('Solar Cleaning'), findsOneWidget);
+      expect(find.text('Car Washing'), findsWidgets);
+      expect(find.text('Solar Cleaning'), findsWidgets);
 
-      // Extra promotional sections / featured lists removed
-      expect(find.text('Popular in Dhule'), findsNothing);
+      // No fabricated promotional offers, coupons, trust badges, or default ratings
+      expect(find.textContaining('% OFF'), findsNothing);
       expect(find.text('Mopster Dhule Promise'), findsNothing);
       expect(find.text('100% ECO-VERIFIED CARE'), findsNothing);
+      expect(find.text('4.8'), findsNothing);
+      expect(find.text('4.9'), findsNothing);
+      expect(find.text('5.0'), findsNothing);
     });
 
-    testWidgets('Car Washing shows exactly External and Deep Cleaning subcategories',
+    testWidgets(
+        'Car Washing shows strictly External and Deep Cleaning with "Price not set" before configuration',
         (WidgetTester tester) async {
       await tester.pumpWidget(
         const MaterialApp(
@@ -51,23 +65,59 @@ void main() {
 
       expect(find.text('External'), findsOneWidget);
       expect(find.text('Deep Cleaning'), findsOneWidget);
+      expect(find.text('Price not set'), findsNWidgets(2));
       expect(find.text('Doorstep Car Wash & Detailing'), findsNothing);
-      // No fake rating stars shown
-      expect(find.text('4.5'), findsNothing);
-      expect(find.text('4.8'), findsNothing);
-      expect(find.text('4.9'), findsNothing);
-      expect(find.text('5.0'), findsNothing);
     });
 
     testWidgets(
-        'BookingSummaryScreen displays ₹100 advance, QR placeholder, manual verification, and exact cancellation policy',
+        'Owner live pricing updates Car Washing and Solar Cleaning automatically while preserving existing Home Cleaning prices',
         (WidgetTester tester) async {
-      final kitchenService = SampleServices.getById('clean_kitchen')!;
+      // Attempt to change an existing Home Cleaning price -> must be ignored
+      final originalDeepPrice = SampleServices.getById('clean_deep')!.basePrice;
+      SampleServices.setLocalPriceOverride('clean_deep', 9999.0);
+      expect(SampleServices.getById('clean_deep')!.basePrice, originalDeepPrice);
+
+      // Update configurable Solar Cleaning & Car Washing prices
+      SampleServices.setLocalPriceOverride('solar_cleaning', 599.0);
+      SampleServices.setLocalPriceOverride('car_wash_external', 349.0);
+      SampleServices.setLocalPriceOverride('car_wash_deep', 799.0);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: ServicesListScreen(category: ServiceCategory.carWashing),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('₹349'), findsOneWidget);
+      expect(find.text('₹799'), findsOneWidget);
+      expect(find.text('Price not set'), findsNothing);
+
+      // Live update while viewing ServiceDetailScreen for Solar Cleaning
+      final solarBefore = SampleServices.getById('solar_cleaning')!;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ServiceDetailScreen(service: solarBefore),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('₹599'), findsWidgets);
+
+      SampleServices.setLocalPriceOverride('solar_cleaning', 649.0);
+      await tester.pumpAndSettle();
+      expect(find.text('₹649'), findsWidgets);
+    });
+
+    testWidgets(
+        'BookingSummaryScreen removes ₹100 advance and displays only Cash after service and QR payment after service with live pricing',
+        (WidgetTester tester) async {
+      SampleServices.setLocalPriceOverride('solar_cleaning', 550.0);
+      final solarService = SampleServices.getById('solar_cleaning')!;
 
       await tester.pumpWidget(
         MaterialApp(
           home: BookingSummaryScreen(
-            service: kitchenService,
+            service: solarService,
             customerName: 'Aarav Kulkarni',
             customerPhone: '+91 9823011223',
             dhuleArea: 'Deopur',
@@ -80,21 +130,39 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('₹100'), findsWidgets);
-      expect(find.textContaining('₹799'), findsWidgets); // 899 - 100
-      expect(find.text('Mopster UPI QR Placeholder'), findsOneWidget);
-      expect(find.text('MANUAL VERIFY'), findsOneWidget);
-      expect(find.text(ServicePricingConfig.cancellationPolicyText),
-          findsOneWidget);
-      // Advance starts as Unpaid unless customer submits ref and owner verifies manually
-      expect(find.text('Unpaid (₹100 Due)'), findsOneWidget);
+      // Strictly only Cash after service & QR payment after service
+      expect(find.text('Cash after service'), findsOneWidget);
+      expect(find.text('QR payment after service'), findsOneWidget);
+      expect(find.textContaining('₹550'), findsWidgets);
+
+      // ₹100 advance scheme is completely removed
+      expect(find.textContaining('₹100'), findsNothing);
+      expect(find.textContaining('Advance'), findsNothing);
+
+      // Tap QR payment after service -> displays clearly labelled QR placeholder + verification notice
+      await tester.ensureVisible(find.text('QR payment after service'));
+      await tester.tap(find.text('QR payment after service'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Mopster Payment QR Placeholder'), findsOneWidget);
+      expect(
+        find.text(ServicePricingConfig.paymentVerificationNotice),
+        findsOneWidget,
+      );
+
+      // Live price change while on BookingSummaryScreen updates summary amount immediately
+      SampleServices.setLocalPriceOverride('solar_cleaning', 699.0);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('₹699'), findsWidgets);
     });
 
-    test('Solar Cleaning booking works with unconfigured rate without negative balance',
+    test(
+        'Unconfigured service booking displays "Price not set" and QR submission stays Awaiting QR Verification until owner confirms',
         () async {
       final storage = BookingStorage();
       final solarService = SampleServices.getById('solar_cleaning')!;
       expect(solarService.isPriceConfigured, isFalse);
+      expect(solarService.formattedPrice, 'Price not set');
 
       final solarBooking = BookingModel(
         id: 'MOP-SOLAR-001',
@@ -108,8 +176,8 @@ void main() {
         fullAddress: 'Bungalow 9, Walwadi, Dhule',
         bookingDate: DateTime.now().add(const Duration(days: 2)),
         timeSlot: '08:00 AM - 10:00 AM (Morning)',
-        advanceStatus: 'Pending Manual Verification',
-        advanceReference: '412345678901',
+        paymentMethod: 'QR payment after service',
+        paymentStatus: 'Pending (QR payment after service)',
         specialInstructions: 'Terrace solar array',
       );
 
@@ -118,16 +186,32 @@ void main() {
 
       final stored = storage.getById('MOP-SOLAR-001')!;
       expect(stored.isTotalAmountConfigured, isFalse);
-      expect(stored.remainingBalance, 0.0); // Never negative
-      expect(stored.formattedAmount, 'To be confirmed');
-      expect(stored.formattedRemainingBalance, contains('To be confirmed'));
-      expect(stored.isAdvanceVerified, isFalse); // Not auto-marked Paid!
-      expect(stored.isAdvancePendingVerification, isTrue);
+      expect(stored.formattedAmount, 'Price not set');
+      expect(stored.isPaymentVerified, isFalse);
       expect(stored.displayInstructions, 'Terrace solar array');
+
+      // Customer submits QR payment reference -> Awaiting QR Verification (never auto-Paid)
+      await storage.submitQrPaymentReference(
+        'MOP-SOLAR-001',
+        reference: '412345678901',
+      );
+      final awaitingQr = storage.getById('MOP-SOLAR-001')!;
+      expect(awaitingQr.paymentReference, '412345678901');
+      expect(awaitingQr.paymentStatus, 'Awaiting QR Verification');
+      expect(awaitingQr.isQrAwaitingVerification, isTrue);
+      expect(awaitingQr.isPaymentVerified, isFalse);
+
+      // Owner verifies QR receipt -> marked Verified & Paid
+      await storage.updatePaymentStatus(
+        'MOP-SOLAR-001',
+        'QR Payment Verified & Paid',
+      );
+      final verified = storage.getById('MOP-SOLAR-001')!;
+      expect(verified.isPaymentVerified, isTrue);
+      expect(verified.isQrAwaitingVerification, isFalse);
     });
 
-    test('Cancellation reason & owner exceptional refund review lifecycle works',
-        () async {
+    test('Booking cancellation records customer reason accurately', () async {
       final storage = BookingStorage();
       final booking = BookingModel(
         id: 'MOP-CANC-001',
@@ -141,34 +225,18 @@ void main() {
         fullAddress: 'Flat 4, Deopur, Dhule',
         bookingDate: DateTime.now().add(const Duration(days: 2)),
         timeSlot: '10:30 AM - 12:30 PM (Mid-day)',
-        advanceStatus: 'Paid (₹100 Verified)',
       );
       await storage.addBooking(booking);
 
       final cancelled = await storage.cancelBookingWithReason(
         'MOP-CANC-001',
-        reason: 'Hospital emergency in family',
-        requestExceptionalReview: true,
+        reason: 'Rescheduling to next week',
       );
       expect(cancelled, isTrue);
 
       final afterCancel = storage.getById('MOP-CANC-001')!;
       expect(afterCancel.isCancelled, isTrue);
-      expect(afterCancel.cancellationReason, 'Hospital emergency in family');
-      expect(afterCancel.refundStatus, contains('Under Review'));
-
-      // Owner reviews and approves + processes refund
-      await storage.updateRefundDecision(
-        'MOP-CANC-001',
-        refundStatus: 'Refund Processed (₹100 Returned)',
-        reviewNote: 'Verified medical emergency; ₹100 refunded via UPI.',
-      );
-
-      final afterReview = storage.getById('MOP-CANC-001')!;
-      expect(afterReview.refundStatus, 'Refund Processed (₹100 Returned)');
-      expect(afterReview.refundReviewNote,
-          'Verified medical emergency; ₹100 refunded via UPI.');
-      expect(afterReview.advanceStatus, contains('Refunded'));
+      expect(afterCancel.cancellationReason, 'Rescheduling to next week');
     });
 
     testWidgets(

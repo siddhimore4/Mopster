@@ -25,33 +25,37 @@ class _ServicesListScreenState extends State<ServicesListScreen> {
   void initState() {
     super.initState();
     _currentCategory = widget.category;
+    SampleServices.syncFromCloud();
   }
 
   @override
   Widget build(BuildContext context) {
-    final List<ServiceItem> services;
-    final String screenTitle;
+    return ValueListenableBuilder<int>(
+      valueListenable: SampleServices.pricingVersion,
+      builder: (context, _, _) {
+        final List<ServiceItem> services;
+        final String screenTitle;
 
-    switch (_currentCategory) {
-      case ServiceCategory.cleaning:
-        services = SampleServices.cleaningServices;
-        screenTitle = 'Home Cleaning Services';
-        break;
-      case ServiceCategory.gardening:
-        services = SampleServices.gardeningServices;
-        screenTitle = 'Gardening Services';
-        break;
-      case ServiceCategory.carWashing:
-        services = SampleServices.carWashingServices;
-        screenTitle = 'Car Washing';
-        break;
-      case ServiceCategory.solarCleaning:
-        services = SampleServices.solarCleaningServices;
-        screenTitle = 'Solar Cleaning';
-        break;
-    }
+        switch (_currentCategory) {
+          case ServiceCategory.cleaning:
+            services = SampleServices.cleaningServices;
+            screenTitle = 'Home Cleaning Services';
+            break;
+          case ServiceCategory.gardening:
+            services = SampleServices.gardeningServices;
+            screenTitle = 'Gardening Services';
+            break;
+          case ServiceCategory.carWashing:
+            services = SampleServices.carWashingServices;
+            screenTitle = 'Car Washing';
+            break;
+          case ServiceCategory.solarCleaning:
+            services = SampleServices.solarCleaningServices;
+            screenTitle = 'Solar Cleaning';
+            break;
+        }
 
-    return Scaffold(
+        return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
         backgroundColor: AppColors.ivoryCard,
@@ -150,6 +154,8 @@ class _ServicesListScreenState extends State<ServicesListScreen> {
           ],
         ),
       ),
+    );
+      },
     );
   }
 

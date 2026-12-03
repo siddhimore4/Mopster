@@ -25,15 +25,11 @@ VALUES
 ON CONFLICT (id) DO NOTHING;
 
 
--- 2. Non-destructive additive columns on public.bookings for advance payment, cancellation review, and worker assignment
+-- 2. Non-destructive additive columns on public.bookings for QR payment reference, cancellation reason, and worker assignment
 ALTER TABLE public.bookings
   ADD COLUMN IF NOT EXISTS customer_id uuid REFERENCES auth.users(id),
-  ADD COLUMN IF NOT EXISTS advance_amount numeric DEFAULT 100,
-  ADD COLUMN IF NOT EXISTS advance_status text DEFAULT 'Unpaid (₹100 Due)',
-  ADD COLUMN IF NOT EXISTS advance_reference text DEFAULT '',
+  ADD COLUMN IF NOT EXISTS payment_reference text DEFAULT '',
   ADD COLUMN IF NOT EXISTS cancellation_reason text DEFAULT '',
-  ADD COLUMN IF NOT EXISTS refund_status text DEFAULT '',
-  ADD COLUMN IF NOT EXISTS refund_review_note text DEFAULT '',
   ADD COLUMN IF NOT EXISTS worker_name text DEFAULT '',
   ADD COLUMN IF NOT EXISTS worker_phone text DEFAULT '',
   ADD COLUMN IF NOT EXISTS worker_background_verified boolean DEFAULT false;

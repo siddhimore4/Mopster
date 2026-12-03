@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import '../config/colors.dart';
 import '../config/constants.dart';
+import '../config/typography.dart';
 import '../data/booking_storage.dart';
 import '../data/sample_services.dart';
 import '../models/service_item.dart';
 import '../services/auth_service.dart';
+import '../services/ratings_service.dart';
+import 'service_detail_screen.dart';
 import 'services_list_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -22,10 +25,35 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  String _searchQuery = '';
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
+  bool _isSearchFocused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchFocusNode.addListener(() {
+      if (mounted) {
+        setState(() {
+          _isSearchFocused = _searchFocusNode.hasFocus;
+        });
+      }
+    });
+    SampleServices.syncFromCloud();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _searchFocusNode.dispose();
+    super.dispose();
+  }
+
   void _showLocalityPicker() {
     showModalBottomSheet(
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.ivoryCard,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
@@ -45,49 +73,47 @@ class _HomeScreenState extends State<HomeScreen> {
                         Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                            color: AppColors.forestGreenLight,
+                            color: AppColors.lightBeige,
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: const Icon(
                             Icons.location_city_rounded,
-                            color: AppColors.forestGreen,
+                            color: AppColors.primaryForestGreen,
                             size: 20,
                           ),
                         ),
                         const SizedBox(width: 10),
-                        const Text(
+                        Text(
                           'Select Dhule Locality',
-                          style: TextStyle(
+                          style: AppTypography.headingMedium(
+                            color: AppColors.darkCharcoal,
                             fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.deepCharcoal,
-                            letterSpacing: -0.3,
                           ),
                         ),
                       ],
                     ),
                     IconButton(
                       icon: const Icon(Icons.close_rounded,
-                          color: AppColors.deepCharcoal),
+                          color: AppColors.darkCharcoal),
                       onPressed: () => Navigator.pop(ctx),
                     ),
                   ],
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  'Our Dhule crew is stationed across these zones for rapid arrival.',
+                  AppConstants.serviceAvailabilityNote,
                   style: TextStyle(
-                    fontSize: 13,
-                    color: AppColors.textSecondary,
+                    fontSize: 12.5,
+                    color: AppColors.mutedGreyText,
                   ),
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 16),
                 Flexible(
                   child: ListView.separated(
                     shrinkWrap: true,
                     itemCount: AppConstants.dhuleLocalities.length,
                     separatorBuilder: (context, index) =>
-                        const Divider(height: 1, color: AppColors.divider),
+                        const Divider(height: 1, color: AppColors.softBorder),
                     itemBuilder: (ctx, index) {
                       final area = AppConstants.dhuleLocalities[index];
                       final isCurrent =
@@ -99,16 +125,16 @@ class _HomeScreenState extends State<HomeScreen> {
                           height: 36,
                           decoration: BoxDecoration(
                             color: isCurrent
-                                ? AppColors.forestGreen
-                                : AppColors.surfaceMuted,
+                                ? AppColors.primaryForestGreen
+                                : AppColors.lightBeige,
                             shape: BoxShape.circle,
                           ),
                           child: Icon(
                             Icons.location_on_rounded,
                             size: 18,
                             color: isCurrent
-                                ? AppColors.electricLime
-                                : AppColors.textMuted,
+                                ? Colors.white
+                                : AppColors.mutedGreyText,
                           ),
                         ),
                         title: Text(
@@ -117,8 +143,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             fontWeight:
                                 isCurrent ? FontWeight.w800 : FontWeight.w600,
                             color: isCurrent
-                                ? AppColors.forestGreen
-                                : AppColors.deepCharcoal,
+                                ? AppColors.primaryForestGreen
+                                : AppColors.darkCharcoal,
                             fontSize: 14.5,
                           ),
                         ),
@@ -129,8 +155,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                   vertical: 4,
                                 ),
                                 decoration: BoxDecoration(
-                                  color:
-                                      AppColors.electricLime.withOpacity(0.4),
+                                  color: AppColors.secondarySage
+                                      .withOpacity(0.28),
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: const Text(
@@ -138,7 +164,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   style: TextStyle(
                                     fontSize: 10.5,
                                     fontWeight: FontWeight.w800,
-                                    color: AppColors.forestGreenDark,
+                                    color: AppColors.primaryForestGreen,
                                   ),
                                 ),
                               )
@@ -160,6 +186,24 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  void _openCategory(ServiceCategory category) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ServicesListScreen(category: category),
+      ),
+    );
+  }
+
+  void _openServiceDetail(ServiceItem service) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ServiceDetailScreen(service: service),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final storage = BookingStorage();
@@ -168,7 +212,12 @@ class _HomeScreenState extends State<HomeScreen> {
       backgroundColor: AppColors.background,
       body: SafeArea(
         child: AnimatedBuilder(
-          animation: Listenable.merge([storage, AuthService()]),
+          animation: Listenable.merge([
+            storage,
+            AuthService(),
+            RatingsService(),
+            SampleServices.pricingVersion,
+          ]),
           builder: (context, _) {
             final auth = AuthService();
             final customerDisplayName =
@@ -176,12 +225,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     ? auth.currentProfile!.fullName
                     : storage.customerName.isNotEmpty
                         ? storage.customerName
-                        : 'Dhule Resident';
+                        : 'Dhule, Maharashtra';
 
             final initials = auth.currentProfile?.initials ??
-                (customerDisplayName.isNotEmpty &&
-                        customerDisplayName != 'Dhule Resident'
-                    ? customerDisplayName
+                (storage.customerName.isNotEmpty
+                    ? storage.customerName
                         .split(' ')
                         .map((n) => n.isNotEmpty ? n[0] : '')
                         .take(2)
@@ -189,155 +237,218 @@ class _HomeScreenState extends State<HomeScreen> {
                         .toUpperCase()
                     : 'M');
 
+            final allServices = SampleServices.allServices;
+            final query = _searchQuery.toLowerCase();
+            final filteredServices = query.isEmpty
+                ? allServices
+                : allServices.where((s) {
+                    return s.title.toLowerCase().contains(query) ||
+                        s.categoryName.toLowerCase().contains(query) ||
+                        s.shortDescription.toLowerCase().contains(query);
+                  }).toList();
+
             return CustomScrollView(
               physics: const BouncingScrollPhysics(),
               slivers: [
-                // Top Header: Logo, Greeting, Locality Pill, Profile Avatar
+                // 1. Compact Top Area (Location & Existing Action Icons) + Search Bar
                 SliverToBoxAdapter(
                   child: Container(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-                    decoration: const BoxDecoration(
-                      color: AppColors.cardBackground,
-                      border: Border(
-                        bottom: BorderSide(color: AppColors.softBorder),
-                      ),
-                    ),
-                    child: Row(
+                    color: AppColors.ivoryCard,
+                    padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: AppColors.cardBackground,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: AppColors.softBorderStrong,
-                              width: 1.4,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppColors.darkCharcoal.withOpacity(0.04),
-                                blurRadius: 8,
-                                offset: const Offset(0, 3),
+                        Row(
+                          children: [
+                            // Location selector (inspired by reference top-left)
+                            Expanded(
+                              child: InkWell(
+                                onTap: _showLocalityPicker,
+                                borderRadius: BorderRadius.circular(12),
+                                child: Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 4),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 34,
+                                        height: 34,
+                                        decoration: BoxDecoration(
+                                          color: AppColors.secondarySage
+                                              .withOpacity(0.22),
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                        ),
+                                        child: const Icon(
+                                          Icons.location_on_rounded,
+                                          size: 18,
+                                          color: AppColors.primaryForestGreen,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Flexible(
+                                                  child: Text(
+                                                    storage.currentLocality,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: const TextStyle(
+                                                      fontSize: 14.5,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      color: AppColors
+                                                          .darkCharcoal,
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 2),
+                                                const Icon(
+                                                  Icons
+                                                      .keyboard_arrow_down_rounded,
+                                                  size: 18,
+                                                  color: AppColors.darkCharcoal,
+                                                ),
+                                              ],
+                                            ),
+                                            Text(
+                                              customerDisplayName,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 11.5,
+                                                color: AppColors.mutedGreyText,
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
-                            ],
-                          ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: Image.asset(
-                              'assets/images/logo.png',
-                              fit: BoxFit.cover,
                             ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: const [
-                                  Text(
-                                    'Namaste, Dhule! ',
-                                    style: TextStyle(
-                                      fontFamily: 'serif',
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.darkCharcoal,
-                                      letterSpacing: -0.3,
+
+                            const SizedBox(width: 10),
+
+                            // Compact existing action buttons (Bookings shortcut + Profile avatar)
+                            InkWell(
+                              onTap: widget.onNavigateToBookings,
+                              borderRadius: BorderRadius.circular(18),
+                              child: Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  color: AppColors.background,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: AppColors.softBorder,
+                                    width: 1.2,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.calendar_month_outlined,
+                                  size: 18,
+                                  color: AppColors.darkCharcoal,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            InkWell(
+                              onTap: widget.onNavigateToProfile,
+                              borderRadius: BorderRadius.circular(19),
+                              child: Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  color: AppColors.primaryForestGreen,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: AppColors.secondarySage,
+                                    width: 1.4,
+                                  ),
+                                ),
+                                child: Center(
+                                  child: Text(
+                                    initials,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13,
                                     ),
                                   ),
-                                  Text('🌱', style: TextStyle(fontSize: 16)),
-                                ],
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                customerDisplayName,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  color: AppColors.textSecondary,
-                                  fontWeight: FontWeight.w500,
                                 ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
-                        InkWell(
-                          onTap: _showLocalityPicker,
-                          borderRadius: BorderRadius.circular(20),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.secondarySage.withOpacity(0.2),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: AppColors.secondarySage.withOpacity(0.4),
-                                width: 1.2,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.location_on_rounded,
-                                  size: 13,
-                                  color: AppColors.forestGreen,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  storage.currentLocality.split(',').first,
-                                  style: const TextStyle(
-                                    color: AppColors.forestGreen,
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                                const SizedBox(width: 2),
-                                const Icon(
-                                  Icons.keyboard_arrow_down_rounded,
-                                  size: 14,
-                                  color: AppColors.forestGreen,
-                                ),
-                              ],
+
+                        const SizedBox(height: 14),
+
+                        // 2. Neatly Aligned Search Bar
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          decoration: BoxDecoration(
+                            color: AppColors.background,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: _isSearchFocused
+                                  ? AppColors.primaryForestGreen
+                                  : AppColors.softBorder,
+                              width: 1.3,
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        InkWell(
-                          onTap: widget.onNavigateToProfile,
-                          borderRadius: BorderRadius.circular(20),
-                          child: Container(
-                            width: 38,
-                            height: 38,
-                            decoration: BoxDecoration(
-                              color: AppColors.forestGreen,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: AppColors.electricLime,
-                                width: 1.6,
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color:
-                                      AppColors.forestGreen.withOpacity(0.22),
-                                  blurRadius: 8,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
+                          child: TextField(
+                            controller: _searchController,
+                            focusNode: _searchFocusNode,
+                            onChanged: (val) {
+                              setState(() {
+                                _searchQuery = val.trim();
+                              });
+                            },
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.darkCharcoal,
                             ),
-                            child: Center(
-                              child: Text(
-                                initials,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w900,
-                                  fontSize: 13,
-                                ),
+                            decoration: InputDecoration(
+                              hintText:
+                                  'Search cleaning, gardening, car wash, solar...',
+                              hintStyle: const TextStyle(
+                                color: AppColors.mutedGreyText,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              prefixIcon: const Icon(
+                                Icons.search_rounded,
+                                color: AppColors.mutedGreyText,
+                                size: 20,
+                              ),
+                              suffixIcon: _searchQuery.isNotEmpty
+                                  ? IconButton(
+                                      icon: const Icon(Icons.close_rounded,
+                                          size: 18,
+                                          color: AppColors.mutedGreyText),
+                                      onPressed: () {
+                                        _searchController.clear();
+                                        setState(() {
+                                          _searchQuery = '';
+                                        });
+                                      },
+                                    )
+                                  : null,
+                              border: InputBorder.none,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
                               ),
                             ),
                           ),
@@ -347,131 +458,212 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
 
-                // Simplified Main Content: ONLY Service Categories
+                SliverToBoxAdapter(
+                  child: Container(
+                    height: 1,
+                    color: AppColors.softBorder,
+                  ),
+                ),
+
+                // Main Scrollable Body
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20.0),
+                    padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        // 3. Prominent Clean Mopster Banner (Existing content only)
+                        _buildMopsterHeroBanner(),
+
                         const SizedBox(height: 22),
 
-                        const Text(
-                          'Explore Services',
-                          style: TextStyle(
-                            fontFamily: 'serif',
-                            fontSize: 22,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.darkCharcoal,
-                            letterSpacing: -0.3,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        const Text(
-                          'Select a category to browse and book',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: AppColors.textSecondary,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-
-                        const SizedBox(height: 16),
-
-                        // Row 1: Home Cleaning & Gardening Care
+                        // 4. Service Categories Grid (Matching reference grid hierarchy)
                         Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Expanded(
-                              child: _buildCategoryCard(
-                                title: 'Home Cleaning',
-                                subtitle:
-                                    '${SampleServices.cleaningServices.length} Services',
-                                tagText: 'CLEANING',
-                                icon: Icons.cleaning_services_rounded,
-                                isPrimary: true,
-                                onTap: () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (context) =>
-                                          const ServicesListScreen(
-                                        category: ServiceCategory.cleaning,
-                                      ),
-                                    ),
-                                  );
-                                },
+                            Text(
+                              'Service Categories',
+                              style: AppTypography.headingMedium(
+                                color: AppColors.darkCharcoal,
+                                fontSize: 18,
                               ),
                             ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: _buildCategoryCard(
-                                title: 'Gardening Care',
-                                subtitle:
-                                    '${SampleServices.gardeningServices.length} Services',
-                                tagText: 'GARDENING',
-                                icon: Icons.eco_rounded,
-                                isPrimary: false,
-                                onTap: () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (context) =>
-                                          const ServicesListScreen(
-                                        category: ServiceCategory.gardening,
+                            InkWell(
+                              onTap: () =>
+                                  _openCategory(ServiceCategory.cleaning),
+                              borderRadius: BorderRadius.circular(8),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 4, vertical: 2),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: const [
+                                    Text(
+                                      'See all',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.mutedGreyText,
                                       ),
                                     ),
-                                  );
-                                },
+                                    SizedBox(width: 2),
+                                    Icon(
+                                      Icons.chevron_right_rounded,
+                                      size: 16,
+                                      color: AppColors.mutedGreyText,
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ],
                         ),
+                        const SizedBox(height: 12),
 
-                        const SizedBox(height: 14),
-
-                        // Category 3: Car Washing (External & Deep Cleaning)
-                        _buildImageCategoryCard(
-                          title: 'Car Washing',
-                          subtitle: 'External • Deep Cleaning',
-                          badgeLabel:
-                              '${SampleServices.carWashingServices.length} SUBCATEGORIES',
-                          icon: Icons.local_car_wash_rounded,
-                          imageAsset: 'assets/images/services/car_wash.jpg',
-                          onTap: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => const ServicesListScreen(
-                                  category: ServiceCategory.carWashing,
-                                ),
+                        LayoutBuilder(
+                          builder: (context, constraints) {
+                            final isWide = constraints.maxWidth >= 520;
+                            final crossAxisCount = isWide ? 4 : 2;
+                            final aspectRatio = isWide ? 1.0 : 1.55;
+                            final categories = [
+                              _CategoryTileData(
+                                title: 'Home Cleaning',
+                                subtitle:
+                                    '${SampleServices.cleaningServices.length} Services',
+                                icon: Icons.cleaning_services_rounded,
+                                category: ServiceCategory.cleaning,
                               ),
+                              _CategoryTileData(
+                                title: 'Gardening Care',
+                                subtitle:
+                                    '${SampleServices.gardeningServices.length} Services',
+                                icon: Icons.eco_rounded,
+                                category: ServiceCategory.gardening,
+                              ),
+                              _CategoryTileData(
+                                title: 'Car Washing',
+                                subtitle:
+                                    '${SampleServices.carWashingServices.length} Subcategories',
+                                icon: Icons.local_car_wash_rounded,
+                                category: ServiceCategory.carWashing,
+                              ),
+                              _CategoryTileData(
+                                title: 'Solar Cleaning',
+                                subtitle:
+                                    '${SampleServices.solarCleaningServices.length} Service',
+                                icon: Icons.solar_power_rounded,
+                                category: ServiceCategory.solarCleaning,
+                              ),
+                            ];
+
+                            return GridView.builder(
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              itemCount: categories.length,
+                              gridDelegate:
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: crossAxisCount,
+                                mainAxisSpacing: 12,
+                                crossAxisSpacing: 12,
+                                childAspectRatio: aspectRatio,
+                              ),
+                              itemBuilder: (context, index) {
+                                final item = categories[index];
+                                return _buildCategoryTile(item);
+                              },
                             );
                           },
                         ),
 
-                        const SizedBox(height: 14),
+                        const SizedBox(height: 24),
 
-                        // Category 4: Solar Cleaning
-                        _buildImageCategoryCard(
-                          title: 'Solar Cleaning',
-                          subtitle: 'Rooftop Solar Panel Cleaning',
-                          badgeLabel: 'SOLAR CARE',
-                          icon: Icons.solar_power_rounded,
-                          imageAsset:
-                              'assets/images/services/solar_cleaning.jpg',
-                          onTap: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => const ServicesListScreen(
-                                  category: ServiceCategory.solarCleaning,
+                        // 5. Consistently Sized Service Cards Section
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                _searchQuery.isEmpty
+                                    ? 'Mopster Services'
+                                    : 'Matching Services (${filteredServices.length})',
+                                style: AppTypography.headingMedium(
+                                  color: AppColors.darkCharcoal,
+                                  fontSize: 18,
                                 ),
                               ),
-                            );
-                          },
+                            ),
+                            InkWell(
+                              onTap: () =>
+                                  _openCategory(ServiceCategory.cleaning),
+                              borderRadius: BorderRadius.circular(8),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 4, vertical: 2),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: const [
+                                    Text(
+                                      'View all',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.mutedGreyText,
+                                      ),
+                                    ),
+                                    SizedBox(width: 2),
+                                    Icon(
+                                      Icons.chevron_right_rounded,
+                                      size: 16,
+                                      color: AppColors.mutedGreyText,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
+                        const SizedBox(height: 12),
 
-                        const SizedBox(height: 32),
+                        if (filteredServices.isEmpty)
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(24),
+                            decoration: BoxDecoration(
+                              color: AppColors.ivoryCard,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: AppColors.softBorder),
+                            ),
+                            child: Column(
+                              children: const [
+                                Icon(Icons.search_off_rounded,
+                                    size: 32, color: AppColors.mutedGreyText),
+                                SizedBox(height: 8),
+                                Text(
+                                  'No services match your search.',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.mutedGreyText,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                        else
+                          SizedBox(
+                            height: 256,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              physics: const BouncingScrollPhysics(),
+                              itemCount: filteredServices.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(width: 12),
+                              itemBuilder: (context, index) {
+                                return _buildCompactServiceCard(
+                                    filteredServices[index]);
+                              },
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -484,124 +676,194 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildImageCategoryCard({
-    required String title,
-    required String subtitle,
-    required String badgeLabel,
-    required IconData icon,
-    required String imageAsset,
-    required VoidCallback onTap,
-  }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(22),
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: AppColors.cardBackground,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(
-              color: AppColors.softBorder,
-              width: 1.2,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.darkCharcoal.withOpacity(0.04),
-                blurRadius: 14,
-                offset: const Offset(0, 4),
-              ),
-            ],
+  Widget _buildMopsterHeroBanner() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [
+            AppColors.primaryForestGreen,
+            Color(0xFF102A1E),
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.primaryForestGreen.withOpacity(0.22),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
           ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+        ],
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${AppConstants.appName} • ${AppConstants.appCity}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.secondarySage.withOpacity(0.95),
+                    letterSpacing: 0.3,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  AppConstants.appTagline,
+                  style: TextStyle(
+                    fontFamily: 'serif',
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                    height: 1.2,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: AppColors.forestGreen,
-                            borderRadius: BorderRadius.circular(14),
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppColors.forestGreen.withOpacity(0.2),
-                                blurRadius: 6,
-                                offset: const Offset(0, 2),
-                              ),
-                            ],
-                          ),
-                          child: Icon(
-                            icon,
-                            color: Colors.white,
-                            size: 22,
-                          ),
+                    ElevatedButton.icon(
+                      onPressed: () =>
+                          _openCategory(ServiceCategory.cleaning),
+                      icon: const Icon(Icons.grid_view_rounded, size: 15),
+                      label: const Text(
+                        'Browse Services',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
                         ),
-                        const SizedBox(width: 10),
-                        Flexible(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 3.5),
-                            decoration: BoxDecoration(
-                              color: AppColors.secondarySage.withOpacity(0.25),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              badgeLabel,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.forestGreenDark,
-                                letterSpacing: 0.4,
-                              ),
-                            ),
-                          ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.ivoryCard,
+                        foregroundColor: AppColors.primaryForestGreen,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 9),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontFamily: 'serif',
-                        fontSize: 16.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.darkCharcoal,
-                        letterSpacing: -0.2,
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondary,
-                        fontWeight: FontWeight.w500,
+                    OutlinedButton.icon(
+                      onPressed: widget.onNavigateToBookings,
+                      icon: const Icon(Icons.calendar_today_rounded, size: 14),
+                      label: const Text(
+                        'My Bookings',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: BorderSide(
+                          color: Colors.white.withOpacity(0.45),
+                          width: 1.2,
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 9),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20),
+                        ),
                       ),
                     ),
                   ],
                 ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Container(
+            width: 72,
+            height: 72,
+            decoration: BoxDecoration(
+              color: AppColors.ivoryCard,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: AppColors.secondarySage.withOpacity(0.6),
+                width: 1.5,
               ),
-              const SizedBox(width: 12),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(14),
-                child: SizedBox(
-                  width: 110,
-                  height: 78,
-                  child: Image.asset(
-                    imageAsset,
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) => Container(
-                      color: AppColors.lightBeige,
-                      child: Icon(icon, color: AppColors.forestGreen, size: 30),
-                    ),
-                  ),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: Image.asset(
+                'assets/images/logo.png',
+                fit: BoxFit.cover,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCategoryTile(_CategoryTileData data) {
+    return Material(
+      color: AppColors.ivoryCard,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: () => _openCategory(data.category),
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppColors.softBorder, width: 1.2),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.darkCharcoal.withOpacity(0.03),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: AppColors.lightBeige,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(
+                  data.icon,
+                  color: AppColors.primaryForestGreen,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                data.title,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.darkCharcoal,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                data.subtitle,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.mutedGreyText,
                 ),
               ),
             ],
@@ -611,103 +873,170 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildCategoryCard({
-    required String title,
-    required String subtitle,
-    required String tagText,
-    required IconData icon,
-    required bool isPrimary,
-    required VoidCallback onTap,
-  }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(22),
-        child: Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: AppColors.cardBackground,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(
-              color: isPrimary
-                  ? AppColors.forestGreen.withOpacity(0.25)
-                  : AppColors.softBorder,
-              width: 1.2,
+  Widget _buildCompactServiceCard(ServiceItem service) {
+    final summary = RatingsService().getSummaryForService(service.id);
+
+    return SizedBox(
+      width: 204,
+      child: Material(
+        color: AppColors.ivoryCard,
+        borderRadius: BorderRadius.circular(20),
+        child: InkWell(
+          onTap: () => _openServiceDetail(service),
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: AppColors.softBorder, width: 1.2),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.darkCharcoal.withOpacity(0.04),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
             ),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.darkCharcoal.withOpacity(0.04),
-                blurRadius: 14,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: AppColors.forestGreen,
-                      borderRadius: BorderRadius.circular(16),
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppColors.forestGreen.withOpacity(0.2),
-                          blurRadius: 6,
-                          offset: const Offset(0, 2),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Service Photo (strictly cropped, no fake labels)
+                ClipRRect(
+                  borderRadius:
+                      const BorderRadius.vertical(top: Radius.circular(19)),
+                  child: SizedBox(
+                    height: 112,
+                    width: double.infinity,
+                    child: Image.asset(
+                      service.imagePath,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) => Container(
+                        color: AppColors.lightBeige,
+                        child: Center(
+                          child: Icon(
+                            service.icon,
+                            color: AppColors.primaryForestGreen,
+                            size: 32,
+                          ),
                         ),
-                      ],
-                    ),
-                    child: Icon(icon, color: Colors.white, size: 24),
-                  ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: AppColors.secondarySage.withOpacity(0.25),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      tagText,
-                      style: const TextStyle(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.forestGreenDark,
-                        letterSpacing: 0.4,
                       ),
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Text(
-                title,
-                style: const TextStyle(
-                  fontFamily: 'serif',
-                  fontSize: 16.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.darkCharcoal,
-                  letterSpacing: -0.2,
                 ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.textSecondary,
-                  fontWeight: FontWeight.w600,
+
+                // Content Body
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          service.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontFamily: 'serif',
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.darkCharcoal,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            if (summary.hasRatings) ...[
+                              const Icon(
+                                Icons.star_rounded,
+                                size: 13.5,
+                                color: Color(0xFFD97706),
+                              ),
+                              const SizedBox(width: 2),
+                              Text(
+                                '${summary.averageRating!.toStringAsFixed(1)} (${summary.totalReviews})',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF92400E),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            Expanded(
+                              child: Text(
+                                service.categoryName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.mutedGreyText,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const Spacer(),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                service.formattedPrice,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize:
+                                      service.isPriceConfigured ? 15.5 : 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: service.isPriceConfigured
+                                      ? AppColors.primaryForestGreen
+                                      : AppColors.mutedGreyText,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 11, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: AppColors.primaryForestGreen,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Text(
+                                'Book Now',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+class _CategoryTileData {
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final ServiceCategory category;
+
+  const _CategoryTileData({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.category,
+  });
 }

@@ -40,7 +40,7 @@ class ServiceItem {
   bool get isPriceConfigured => basePrice > 0;
 
   String get formattedPrice =>
-      isPriceConfigured ? '₹${basePrice.toStringAsFixed(0)}' : 'Price on Request';
+      isPriceConfigured ? '₹${basePrice.toStringAsFixed(0)}' : 'Price not set';
 
   bool get hasRatings => rating != null && reviewCount > 0;
 

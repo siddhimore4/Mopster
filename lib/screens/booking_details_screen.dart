@@ -26,12 +26,15 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
   bool _isCancelling = false;
   double _selectedRating = 5.0;
   final TextEditingController _reviewCommentController = TextEditingController();
+  final TextEditingController _qrRefController = TextEditingController();
   bool _isSubmittingReview = false;
+  bool _isSubmittingQrRef = false;
 
   @override
   void initState() {
     super.initState();
     _currentBooking = widget.booking;
+    _qrRefController.text = widget.booking.paymentReference;
     BookingStorage().addListener(_syncFromStorage);
   }
 
@@ -49,6 +52,7 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
   void dispose() {
     BookingStorage().removeListener(_syncFromStorage);
     _reviewCommentController.dispose();
+    _qrRefController.dispose();
     super.dispose();
   }
 
@@ -117,7 +121,6 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
 
   void _showCancelDialog() {
     final reasonController = TextEditingController();
-    bool requestExceptionalReview = false;
     String? errorMsg;
 
     final quickReasons = [
@@ -149,27 +152,17 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Cancellation & Refund Policy reminder
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFFBEB),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFFDE68A)),
-                      ),
-                      child: const Text(
-                        ServicePricingConfig.cancellationPolicyText,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: Color(0xFF78350F),
-                          height: 1.4,
-                          fontWeight: FontWeight.w600,
-                        ),
+                    Text(
+                      'Are you sure you want to cancel booking ${_currentBooking.id} for ${_currentBooking.serviceTitle}?',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppColors.mutedGrey,
+                        height: 1.4,
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 12),
                     const Text(
-                      'Select or enter a reason for cancellation *',
+                      'Reason for cancellation *',
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w700,
@@ -197,15 +190,14 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
                     const SizedBox(height: 10),
                     TextField(
                       controller: reasonController,
-                      maxLines: 3,
+                      maxLines: 2,
                       onChanged: (_) {
                         if (errorMsg != null) {
                           setDialogState(() => errorMsg = null);
                         }
                       },
                       decoration: InputDecoration(
-                        hintText:
-                            'Please explain your reason (e.g., emergency, travel change)...',
+                        hintText: 'Enter reason for cancelling...',
                         hintStyle: const TextStyle(
                             fontSize: 12, color: AppColors.mutedGreyText),
                         filled: true,
@@ -225,29 +217,6 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
                           color: Color(0xFFDC2626),
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                    if (_currentBooking.isAdvanceVerified ||
-                        _currentBooking.isAdvancePendingVerification) ...[
-                      const SizedBox(height: 10),
-                      CheckboxListTile(
-                        value: requestExceptionalReview,
-                        onChanged: (val) {
-                          setDialogState(() {
-                            requestExceptionalReview = val ?? false;
-                          });
-                        },
-                        contentPadding: EdgeInsets.zero,
-                        controlAffinity: ListTileControlAffinity.leading,
-                        activeColor: AppColors.primaryForestGreen,
-                        title: const Text(
-                          'Request Mopster review for a genuine exceptional reason',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.darkCharcoal,
-                          ),
                         ),
                       ),
                     ],
@@ -277,10 +246,7 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
                       return;
                     }
                     Navigator.pop(ctx);
-                    await _performCancel(
-                      reason: reason,
-                      requestExceptionalReview: requestExceptionalReview,
-                    );
+                    await _performCancel(reason: reason);
                   },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFFDC2626),
@@ -305,10 +271,7 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
     );
   }
 
-  Future<void> _performCancel({
-    required String reason,
-    required bool requestExceptionalReview,
-  }) async {
+  Future<void> _performCancel({required String reason}) async {
     setState(() {
       _isCancelling = true;
     });
@@ -316,7 +279,6 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
     final success = await BookingStorage().cancelBookingWithReason(
       _currentBooking.id,
       reason: reason,
-      requestExceptionalReview: requestExceptionalReview,
     );
 
     if (!mounted) return;
@@ -347,6 +309,37 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           backgroundColor: const Color(0xFFDC2626),
           content: const Text('Could not cancel booking. Please try again.'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _submitQrReference() async {
+    final ref = _qrRefController.text.trim();
+    if (ref.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppColors.statusPending,
+          content: Text('Please enter your UPI transaction / reference ID.'),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _isSubmittingQrRef = true);
+    final ok = await BookingStorage().submitQrPaymentReference(
+      _currentBooking.id,
+      reference: ref,
+    );
+    if (!mounted) return;
+    setState(() => _isSubmittingQrRef = false);
+
+    if (ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppColors.primaryForestGreen,
+          content: Text(
+              'QR reference submitted. Status is Awaiting Verification until confirmed by owner.'),
         ),
       );
     }
@@ -543,8 +536,11 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
                     Text(
                       _currentBooking.formattedAmount,
                       style: AppTypography.headingMedium(
-                        color: AppColors.primaryForestGreen,
-                        fontSize: _currentBooking.isTotalAmountConfigured ? 20 : 14,
+                        color: _currentBooking.isTotalAmountConfigured
+                            ? AppColors.primaryForestGreen
+                            : AppColors.mutedGreyText,
+                        fontSize:
+                            _currentBooking.isTotalAmountConfigured ? 20 : 14,
                       ),
                     ),
                   ],
@@ -611,15 +607,15 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
 
               const SizedBox(height: 24),
 
-              // Assigned Professional Section (Requirement 10)
+              // Assigned Professional Section
               _buildSectionTitle('Assigned Service Professional'),
               const SizedBox(height: 10),
               _buildAssignedWorkerCard(),
 
               const SizedBox(height: 24),
 
-              // Payment Breakdown Details (Requirement 6)
-              _buildSectionTitle('Advance & Balance Payment'),
+              // Payment Details (Full Amount After Service)
+              _buildSectionTitle('Payment Details'),
               const SizedBox(height: 10),
               Container(
                 padding: const EdgeInsets.all(18),
@@ -638,28 +634,14 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
                 child: Column(
                   children: [
                     _buildDetailRow(
-                      icon: Icons.account_balance_wallet_outlined,
-                      label: 'Advance (₹100)',
-                      value: _currentBooking.advanceStatus,
-                    ),
-                    if (_currentBooking.advanceReference.isNotEmpty) ...[
-                      const Divider(height: 24, color: AppColors.softBorder),
-                      _buildDetailRow(
-                        icon: Icons.tag_rounded,
-                        label: 'UPI Reference',
-                        value: _currentBooking.advanceReference,
-                      ),
-                    ],
-                    const Divider(height: 24, color: AppColors.softBorder),
-                    _buildDetailRow(
                       icon: Icons.currency_rupee_rounded,
-                      label: 'Remaining Bal.',
-                      value: _currentBooking.formattedRemainingBalance,
+                      label: 'Service Total',
+                      value: _currentBooking.formattedAmount,
                     ),
                     const Divider(height: 24, color: AppColors.softBorder),
                     _buildDetailRow(
                       icon: Icons.payments_outlined,
-                      label: 'Payment Method',
+                      label: 'Payment Option',
                       value: _currentBooking.paymentMethod,
                     ),
                     const Divider(height: 24, color: AppColors.softBorder),
@@ -668,9 +650,25 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
                       label: 'Payment Status',
                       value: _currentBooking.paymentStatus,
                     ),
+                    if (_currentBooking.paymentReference.isNotEmpty) ...[
+                      const Divider(height: 24, color: AppColors.softBorder),
+                      _buildDetailRow(
+                        icon: Icons.tag_rounded,
+                        label: 'QR Reference',
+                        value: _currentBooking.paymentReference,
+                      ),
+                    ],
                   ],
                 ),
               ),
+
+              if (_currentBooking.isQrPaymentMethod &&
+                  !_currentBooking.isPaymentVerified &&
+                  !_currentBooking.isCancelled &&
+                  !_currentBooking.isRejected) ...[
+                const SizedBox(height: 16),
+                _buildQrPaymentCard(),
+              ],
 
               const SizedBox(height: 28),
 
@@ -689,6 +687,144 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildQrPaymentCard() {
+    final bool hasQr = ServicePricingConfig.hasConfiguredQrAsset;
+    final bool awaiting = _currentBooking.isQrAwaitingVerification;
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: AppColors.ivoryCard,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.softBorderStrong, width: 1.2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'QR Payment After Service',
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.darkCharcoal,
+                ),
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: awaiting
+                      ? const Color(0xFFFEF3C7)
+                      : AppColors.lightBeige,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  awaiting ? 'Awaiting Verification' : 'Pending Service',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    color: awaiting
+                        ? const Color(0xFF92400E)
+                        : AppColors.primaryForestGreen,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Center(
+            child: Container(
+              width: 200,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.softBorderStrong),
+              ),
+              child: hasQr
+                  ? Image.asset(
+                      ServicePricingConfig.paymentQrAssetPath,
+                      height: 155,
+                      width: 155,
+                      fit: BoxFit.contain,
+                      errorBuilder: (ctx, error, stackTrace) =>
+                          _buildQrPlaceholderInner(),
+                    )
+                  : _buildQrPlaceholderInner(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            ServicePricingConfig.paymentVerificationNotice,
+            style: TextStyle(
+              fontSize: 11.5,
+              color: AppColors.mutedGreyText,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _qrRefController,
+            decoration: InputDecoration(
+              labelText: 'UPI Transaction ID / Reference (after payment)',
+              hintText: 'Enter UPI Ref ID after paying',
+              isDense: true,
+              filled: true,
+              fillColor: AppColors.lightBeige.withOpacity(0.5),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: AppColors.softBorder),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          CustomButton(
+            text: _isSubmittingQrRef
+                ? 'Submitting...'
+                : 'Submit QR Reference for Verification',
+            isLoading: _isSubmittingQrRef,
+            onPressed: _isSubmittingQrRef ? null : _submitQrReference,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQrPlaceholderInner() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: const [
+        Icon(
+          Icons.qr_code_2_rounded,
+          size: 64,
+          color: AppColors.primaryForestGreen,
+        ),
+        SizedBox(height: 6),
+        Text(
+          'Mopster Payment QR Placeholder',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            color: AppColors.darkCharcoal,
+          ),
+        ),
+        SizedBox(height: 2),
+        Text(
+          'QR image will appear here once uploaded by Mopster.',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 10.5,
+            color: AppColors.mutedGreyText,
+          ),
+        ),
+      ],
     );
   }
 
@@ -830,7 +966,6 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
       );
     }
 
-    // Default clear unassigned message required by Requirement 10
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -887,7 +1022,7 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
             SizedBox(width: 10),
             Expanded(
               child: Text(
-                'Awaiting Owner Approval: Your booking request and advance status are being reviewed by the Mopster business owner. Once approved, the status will update to Confirmed.',
+                'Awaiting Owner Approval: Your booking request is being reviewed by the Mopster business owner. Once approved, the status will update to Confirmed.',
                 style: TextStyle(
                   fontSize: 12,
                   color: AppColors.darkCharcoal,
@@ -1022,10 +1157,6 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
         ],
       );
     } else if (_currentBooking.isCancelled) {
-      final refundStatusText = _currentBooking.refundStatus.isNotEmpty
-          ? _currentBooking.refundStatus
-          : 'Non-Refundable (Policy Applies)';
-
       return Container(
         margin: const EdgeInsets.only(top: 14),
         padding: const EdgeInsets.all(14),
@@ -1033,62 +1164,37 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
           color: const Color(0xFFFEE2E2),
           borderRadius: BorderRadius.circular(14),
         ),
-        child: Column(
+        child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(Icons.info_outline_rounded,
-                    color: Color(0xFFDC2626), size: 18),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'This booking was cancelled.',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: Color(0xFF991B1B),
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      if (_currentBooking.cancellationReason.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          'Reason: ${_currentBooking.cancellationReason}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF991B1B),
-                            height: 1.35,
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 6),
-                      Text(
-                        'Advance / Refund Status: $refundStatusText',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF7F1D1D),
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      if (_currentBooking.refundReviewNote.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          'Mopster Review Note: ${_currentBooking.refundReviewNote}',
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            color: Color(0xFF7F1D1D),
-                            fontStyle: FontStyle.italic,
-                          ),
-                        ),
-                      ],
-                    ],
+            const Icon(Icons.info_outline_rounded,
+                color: Color(0xFFDC2626), size: 18),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'This booking was cancelled. No charges were incurred.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: Color(0xFF991B1B),
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
-              ],
+                  if (_currentBooking.cancellationReason.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Reason: ${_currentBooking.cancellationReason}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF991B1B),
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ],
         ),
@@ -1188,7 +1294,6 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
           return const SizedBox.shrink();
         }
 
-        // Not yet rated: allow customer to submit their genuine rating
         return Container(
           margin: const EdgeInsets.only(top: 14),
           padding: const EdgeInsets.all(16),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../config/colors.dart';
 import '../config/typography.dart';
+import '../data/sample_services.dart';
 import '../models/service_item.dart';
 import '../services/ratings_service.dart';
 import '../widgets/custom_button.dart';
@@ -16,7 +17,21 @@ class ServiceDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isGardening = service.category == ServiceCategory.gardening;
+    return ValueListenableBuilder<int>(
+      valueListenable: SampleServices.pricingVersion,
+      builder: (context, _, _) {
+        final activeService =
+            SampleServices.getById(service.id) ?? service;
+        final isGardening =
+            activeService.category == ServiceCategory.gardening;
+
+        return _buildScaffold(context, activeService, isGardening);
+      },
+    );
+  }
+
+  Widget _buildScaffold(
+      BuildContext context, ServiceItem service, bool isGardening) {
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -307,7 +322,7 @@ class ServiceDetailScreen extends StatelessWidget {
                 child: Text(
                   service.fullDescription.isNotEmpty
                       ? service.fullDescription
-                      : 'Service pricing and exact scope for ${service.title} are configured by Mopster. ₹100 pre-booking advance applies to reserve your booking slot.',
+                      : 'Service details and pricing for ${service.title} are configured by Mopster. Full payment is collected after service completion.',
                   style: const TextStyle(
                     fontSize: 14,
                     color: AppColors.mutedGreyText,
@@ -621,7 +636,7 @@ class ServiceDetailScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    service.isPriceConfigured ? 'TOTAL RATE' : 'ADVANCE',
+                    service.isPriceConfigured ? 'TOTAL RATE' : 'RATE',
                     style: const TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
@@ -633,12 +648,14 @@ class ServiceDetailScreen extends StatelessWidget {
                   Text(
                     service.formattedPrice,
                     style: AppTypography.headingLarge(
-                      color: AppColors.primaryForestGreen,
-                      fontSize: service.isPriceConfigured ? 22 : 16,
+                      color: service.isPriceConfigured
+                          ? AppColors.primaryForestGreen
+                          : AppColors.mutedGreyText,
+                      fontSize: service.isPriceConfigured ? 22 : 15,
                     ),
                   ),
                   const Text(
-                    '₹100 advance at booking',
+                    'Pay after service',
                     style: TextStyle(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w600,

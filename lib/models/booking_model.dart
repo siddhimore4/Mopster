@@ -1,5 +1,4 @@
 import 'dart:convert';
-import '../config/service_pricing_config.dart';
 
 class BookingModel {
   static const String metaTagPrefix = '[MOPSTER_META:';
@@ -18,23 +17,20 @@ class BookingModel {
   final DateTime bookingDate;
   final String timeSlot;
   final String specialInstructions;
-  final String paymentMethod;
-  final String paymentStatus;
+  final String paymentMethod; // 'Cash after service' | 'QR payment after service'
+  final String paymentStatus; // e.g. 'Pending (Cash after service)', 'Awaiting QR Verification', 'QR Payment Verified & Paid', 'Paid via Cash (Verified)'
   final String bookingStatus; // 'Pending Approval', 'Confirmed', 'In Progress', 'Completed', 'Rejected', 'Cancelled'
   final String assignedStaff;
   final DateTime createdAt;
 
-  // Pre-booking ₹100 advance & balance tracking (Requirement 6)
-  final double advanceAmount;
-  final String advanceStatus;
-  final String advanceReference;
+  // Optional QR payment reference entered after scanning QR
+  final String paymentReference;
 
-  // Cancellation reason & exceptional refund review (Requirement 7)
+  // Cancellation reason & owner note
   final String cancellationReason;
-  final String refundStatus;
-  final String refundReviewNote;
+  final String cancellationNote;
 
-  // Structured cleaner / gardener assignment & privacy-safe verification (Requirement 10)
+  // Structured cleaner / gardener assignment & privacy-safe verification
   final String workerName;
   final String workerPhone;
   final bool workerBackgroundVerified;
@@ -53,17 +49,14 @@ class BookingModel {
     required this.bookingDate,
     required this.timeSlot,
     this.specialInstructions = '',
-    this.paymentMethod = '₹100 Advance (QR) + Cash after service',
-    this.paymentStatus = 'Advance: Pending Verification | Balance: Pending',
+    this.paymentMethod = 'Cash after service',
+    this.paymentStatus = 'Pending (Cash after service)',
     this.bookingStatus = 'Pending Approval',
     this.assignedStaff = '',
     DateTime? createdAt,
-    this.advanceAmount = ServicePricingConfig.advanceBookingAmount,
-    this.advanceStatus = 'Unpaid (₹100 Due)',
-    this.advanceReference = '',
+    this.paymentReference = '',
     this.cancellationReason = '',
-    this.refundStatus = '',
-    this.refundReviewNote = '',
+    this.cancellationNote = '',
     this.workerName = '',
     this.workerPhone = '',
     this.workerBackgroundVerified = false,
@@ -83,41 +76,30 @@ class BookingModel {
 
   bool get isCancelled => bookingStatus.toLowerCase() == 'cancelled';
 
-  // Upcoming bookings are those awaiting approval or confirmed
   bool get isUpcoming => isPendingApproval || isConfirmed;
 
-  // Customers can cancel as long as it's not yet in progress, completed, or already rejected/cancelled
   bool get canCancel => isPendingApproval || isConfirmed;
 
   bool get isTotalAmountConfigured => totalAmount > 0;
 
-  double get remainingBalance =>
-      totalAmount > advanceAmount ? (totalAmount - advanceAmount) : 0.0;
-
   String get formattedAmount => isTotalAmountConfigured
       ? '₹${totalAmount.toStringAsFixed(0)}'
-      : 'To be confirmed';
+      : 'Price not set';
 
-  String get formattedAdvanceAmount => '₹${advanceAmount.toStringAsFixed(0)}';
+  bool get isQrPaymentMethod =>
+      paymentMethod.toLowerCase().contains('qr') ||
+      paymentMethod.toLowerCase().contains('upi');
 
-  String get formattedRemainingBalance => isTotalAmountConfigured
-      ? '₹${remainingBalance.toStringAsFixed(0)}'
-      : 'To be confirmed (after ₹${advanceAmount.toStringAsFixed(0)} adv.)';
-
-  bool get isAdvanceVerified {
-    final s = advanceStatus.toLowerCase();
-    return s.contains('paid') || s.contains('verified');
-  }
-
-  bool get isAdvancePendingVerification {
-    final s = advanceStatus.toLowerCase();
-    return s.contains('pending') && s.contains('verification');
-  }
-
-  bool get isRemainingPaid {
+  bool get isQrAwaitingVerification {
     final s = paymentStatus.toLowerCase();
-    return s.contains('balance: paid') ||
-        (s.startsWith('paid') && !s.contains('pending'));
+    return s.contains('awaiting') && s.contains('verification');
+  }
+
+  /// True ONLY when payment has genuinely been confirmed/verified by the owner.
+  bool get isPaymentVerified {
+    final s = paymentStatus.toLowerCase();
+    if (s.contains('awaiting') || s.contains('pending')) return false;
+    return s.contains('verified') || s.contains('paid');
   }
 
   static const Set<String> _unassignedPlaceholders = {
@@ -222,13 +204,10 @@ class BookingModel {
     final userNote = stripInternalTags(specialInstructions);
 
     final metaPayload = jsonEncode({
-      'advAmt': advanceAmount,
-      'advSt': advanceStatus,
-      if (advanceReference.trim().isNotEmpty) 'advRef': advanceReference.trim(),
+      if (paymentReference.trim().isNotEmpty) 'payRef': paymentReference.trim(),
       if (cancellationReason.trim().isNotEmpty)
         'cReason': cancellationReason.trim(),
-      if (refundStatus.trim().isNotEmpty) 'refSt': refundStatus.trim(),
-      if (refundReviewNote.trim().isNotEmpty) 'refNote': refundReviewNote.trim(),
+      if (cancellationNote.trim().isNotEmpty) 'cNote': cancellationNote.trim(),
       if (workerName.trim().isNotEmpty) 'wName': workerName.trim(),
       if (workerPhone.trim().isNotEmpty) 'wPhone': workerPhone.trim(),
       'wVer': workerBackgroundVerified,
@@ -245,17 +224,15 @@ class BookingModel {
 
   BookingModel copyWith({
     String? customerId,
+    double? totalAmount,
     String? specialInstructions,
     String? paymentMethod,
     String? bookingStatus,
     String? paymentStatus,
     String? assignedStaff,
-    double? advanceAmount,
-    String? advanceStatus,
-    String? advanceReference,
+    String? paymentReference,
     String? cancellationReason,
-    String? refundStatus,
-    String? refundReviewNote,
+    String? cancellationNote,
     String? workerName,
     String? workerPhone,
     bool? workerBackgroundVerified,
@@ -266,7 +243,7 @@ class BookingModel {
       serviceId: serviceId,
       serviceTitle: serviceTitle,
       serviceCategory: serviceCategory,
-      totalAmount: totalAmount,
+      totalAmount: totalAmount ?? this.totalAmount,
       customerName: customerName,
       customerPhone: customerPhone,
       dhuleArea: dhuleArea,
@@ -279,12 +256,9 @@ class BookingModel {
       bookingStatus: bookingStatus ?? this.bookingStatus,
       assignedStaff: assignedStaff ?? this.assignedStaff,
       createdAt: createdAt,
-      advanceAmount: advanceAmount ?? this.advanceAmount,
-      advanceStatus: advanceStatus ?? this.advanceStatus,
-      advanceReference: advanceReference ?? this.advanceReference,
+      paymentReference: paymentReference ?? this.paymentReference,
       cancellationReason: cancellationReason ?? this.cancellationReason,
-      refundStatus: refundStatus ?? this.refundStatus,
-      refundReviewNote: refundReviewNote ?? this.refundReviewNote,
+      cancellationNote: cancellationNote ?? this.cancellationNote,
       workerName: workerName ?? this.workerName,
       workerPhone: workerPhone ?? this.workerPhone,
       workerBackgroundVerified:
@@ -312,12 +286,9 @@ class BookingModel {
       'bookingStatus': bookingStatus,
       'assignedStaff': assignedStaff,
       'createdAt': createdAt.toIso8601String(),
-      'advanceAmount': advanceAmount,
-      'advanceStatus': advanceStatus,
-      'advanceReference': advanceReference,
+      'paymentReference': paymentReference,
       'cancellationReason': cancellationReason,
-      'refundStatus': refundStatus,
-      'refundReviewNote': refundReviewNote,
+      'cancellationNote': cancellationNote,
       'workerName': workerName,
       'workerPhone': workerPhone,
       'workerBackgroundVerified': workerBackgroundVerified,
@@ -339,22 +310,18 @@ class BookingModel {
       bookingDate: DateTime.parse(json['bookingDate'] as String),
       timeSlot: json['timeSlot'] as String,
       specialInstructions: json['specialInstructions'] as String? ?? '',
-      paymentMethod: json['paymentMethod'] as String? ??
-          '₹100 Advance (QR) + Cash after service',
-      paymentStatus: json['paymentStatus'] as String? ??
-          'Advance: Unpaid (₹100 Due) | Balance: Pending',
+      paymentMethod:
+          json['paymentMethod'] as String? ?? 'Cash after service',
+      paymentStatus:
+          json['paymentStatus'] as String? ?? 'Pending (Cash after service)',
       bookingStatus: json['bookingStatus'] as String? ?? 'Pending Approval',
       assignedStaff: json['assignedStaff'] as String? ?? '',
       createdAt: json['createdAt'] != null
           ? DateTime.parse(json['createdAt'] as String)
           : DateTime.now(),
-      advanceAmount: (json['advanceAmount'] as num?)?.toDouble() ??
-          ServicePricingConfig.advanceBookingAmount,
-      advanceStatus: json['advanceStatus'] as String? ?? 'Unpaid (₹100 Due)',
-      advanceReference: json['advanceReference'] as String? ?? '',
+      paymentReference: json['paymentReference'] as String? ?? '',
       cancellationReason: json['cancellationReason'] as String? ?? '',
-      refundStatus: json['refundStatus'] as String? ?? '',
-      refundReviewNote: json['refundReviewNote'] as String? ?? '',
+      cancellationNote: json['cancellationNote'] as String? ?? '',
       workerName: json['workerName'] as String? ?? '',
       workerPhone: json['workerPhone'] as String? ?? '',
       workerBackgroundVerified:
@@ -408,27 +375,15 @@ class BookingModel {
       } catch (_) {}
     }
 
-    final legacyPaymentStatus =
-        json['payment_status'] as String? ?? 'Pending (Pay upon completion)';
-
-    // Prefer native columns if SQL migration has been run; otherwise read [MOPSTER_META]
-    final advAmount = (json['advance_amount'] as num?)?.toDouble() ??
-        (meta['advAmt'] as num?)?.toDouble() ??
-        ServicePricingConfig.advanceBookingAmount;
-    final advStatus = json['advance_status'] as String? ??
-        meta['advSt'] as String? ??
-        (legacyPaymentStatus.toLowerCase().contains('paid')
-            ? 'Paid (₹100 Verified)'
-            : 'Unpaid (₹100 Due)');
-    final advRef = json['advance_reference'] as String? ??
+    final payRef = json['payment_reference'] as String? ??
+        meta['payRef'] as String? ??
         meta['advRef'] as String? ??
         '';
     final cReason = json['cancellation_reason'] as String? ??
         meta['cReason'] as String? ??
         '';
-    final refStatus =
-        json['refund_status'] as String? ?? meta['refSt'] as String? ?? '';
-    final refNote = json['refund_review_note'] as String? ??
+    final cNote = json['cancellation_note'] as String? ??
+        meta['cNote'] as String? ??
         meta['refNote'] as String? ??
         '';
     final wName =
@@ -455,19 +410,18 @@ class BookingModel {
           : DateTime.now(),
       timeSlot: json['time_slot'] as String? ?? '10:00 AM - 12:00 PM',
       specialInstructions: rawInstructions,
-      paymentMethod: json['payment_method'] as String? ?? 'Cash on Delivery',
-      paymentStatus: legacyPaymentStatus,
+      paymentMethod:
+          json['payment_method'] as String? ?? 'Cash after service',
+      paymentStatus:
+          json['payment_status'] as String? ?? 'Pending (Pay after service)',
       bookingStatus: json['booking_status'] as String? ?? 'Pending Approval',
       assignedStaff: json['assigned_staff'] as String? ?? '',
       createdAt: json['created_at'] != null
           ? DateTime.parse(json['created_at'] as String)
           : DateTime.now(),
-      advanceAmount: advAmount,
-      advanceStatus: advStatus,
-      advanceReference: advRef,
+      paymentReference: payRef,
       cancellationReason: cReason,
-      refundStatus: refStatus,
-      refundReviewNote: refNote,
+      cancellationNote: cNote,
       workerName: wName,
       workerPhone: wPhone,
       workerBackgroundVerified: wVerified,

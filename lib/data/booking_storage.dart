@@ -445,47 +445,43 @@ class BookingStorage extends ChangeNotifier {
     return false;
   }
 
-  /// Update advance payment status and/or remaining payment status cleanly
-  Future<bool> updatePaymentBreakdown(
+  /// Mark QR payment as submitted by customer -> strictly Awaiting Verification (never auto-Paid)
+  Future<bool> submitQrPaymentReference(
     String bookingId, {
-    String? advanceStatus,
-    String? paymentStatus,
+    required String reference,
   }) async {
     final index = _bookings.indexWhere((b) => b.id == bookingId);
-    if (index != -1) {
-      final current = _bookings[index];
-      final next = current.copyWith(
-        advanceStatus: advanceStatus ?? current.advanceStatus,
-        paymentStatus: paymentStatus ?? current.paymentStatus,
-      );
-      final encodedInstructions = next.buildEncodedSpecialInstructions();
-      final finalBooking =
-          next.copyWith(specialInstructions: encodedInstructions);
+    if (index == -1) return false;
 
-      _bookings[index] = finalBooking;
-      final prefs = await SharedPreferences.getInstance();
-      await _persistToDisk(prefs);
-      notifyListeners();
+    final current = _bookings[index];
+    final next = current.copyWith(
+      paymentReference: reference.trim(),
+      paymentStatus: 'Awaiting QR Verification',
+    );
+    final encodedInstructions = next.buildEncodedSpecialInstructions();
+    final updated = next.copyWith(specialInstructions: encodedInstructions);
 
-      try {
-        final supabase = Supabase.instance.client;
-        await supabase.from('bookings').update({
-          'payment_status': finalBooking.paymentStatus,
-          'special_instructions': encodedInstructions,
-        }).eq('id', bookingId);
-      } catch (cloudErr) {
-        debugPrint('Supabase advance payment update warning: $cloudErr');
-      }
-      return true;
+    _bookings[index] = updated;
+    final prefs = await SharedPreferences.getInstance();
+    await _persistToDisk(prefs);
+    notifyListeners();
+
+    try {
+      final supabase = Supabase.instance.client;
+      await supabase.from('bookings').update({
+        'payment_status': updated.paymentStatus,
+        'special_instructions': encodedInstructions,
+      }).eq('id', bookingId);
+    } catch (cloudErr) {
+      debugPrint('Supabase QR ref update warning (saved locally): $cloudErr');
     }
-    return false;
+    return true;
   }
 
-  /// Cancel an existing booking with customer cancellation reason & refund review status
+  /// Cancel an existing booking with customer cancellation reason
   Future<bool> cancelBookingWithReason(
     String bookingId, {
     required String reason,
-    bool requestExceptionalReview = false,
   }) async {
     final index = _bookings.indexWhere((b) => b.id == bookingId);
     if (index == -1) return false;
@@ -501,19 +497,9 @@ class BookingStorage extends ChangeNotifier {
         ? reason.trim()
         : 'Cancelled by customer';
 
-    String nextRefundStatus;
-    if (b.isAdvanceVerified || b.isAdvancePendingVerification) {
-      nextRefundStatus = requestExceptionalReview
-          ? 'Under Review (Exceptional Reason Submitted)'
-          : 'Non-Refundable (Policy Applies)';
-    } else {
-      nextRefundStatus = 'No Advance Paid (₹0 Refund Due)';
-    }
-
     final next = b.copyWith(
       bookingStatus: 'Cancelled',
       cancellationReason: trimmedReason,
-      refundStatus: nextRefundStatus,
     );
     final encodedInstructions = next.buildEncodedSpecialInstructions();
     final updated = next.copyWith(specialInstructions: encodedInstructions);
@@ -541,46 +527,7 @@ class BookingStorage extends ChangeNotifier {
     return cancelBookingWithReason(
       bookingId,
       reason: 'Cancelled by customer',
-      requestExceptionalReview: false,
     );
-  }
-
-  /// Owner reviews a cancelled booking's refund request
-  Future<bool> updateRefundDecision(
-    String bookingId, {
-    required String refundStatus,
-    String reviewNote = '',
-  }) async {
-    final index = _bookings.indexWhere((b) => b.id == bookingId);
-    if (index == -1) return false;
-
-    final current = _bookings[index];
-    final nextAdvanceStatus = refundStatus.toLowerCase().contains('processed')
-        ? 'Refunded (₹${current.advanceAmount.toStringAsFixed(0)} Returned)'
-        : current.advanceStatus;
-
-    final next = current.copyWith(
-      refundStatus: refundStatus,
-      refundReviewNote: reviewNote.trim(),
-      advanceStatus: nextAdvanceStatus,
-    );
-    final encoded = next.buildEncodedSpecialInstructions();
-    final updated = next.copyWith(specialInstructions: encoded);
-
-    _bookings[index] = updated;
-    final prefs = await SharedPreferences.getInstance();
-    await _persistToDisk(prefs);
-    notifyListeners();
-
-    try {
-      final supabase = Supabase.instance.client;
-      await supabase.from('bookings').update({
-        'special_instructions': encoded,
-      }).eq('id', bookingId);
-    } catch (cloudErr) {
-      debugPrint('Supabase refund review update warning: $cloudErr');
-    }
-    return true;
   }
 
   /// Owner assigns/updates worker details (full name, phone, verified status)

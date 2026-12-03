@@ -1,44 +1,32 @@
-/// Central launch configuration for Mopster pricing, advance payment, and QR settings.
+/// Central configuration for Mopster service pricing and QR payment display.
 ///
-/// ITEMS MARKED `TODO (OWNER CONFIGURATION)` MUST BE SET BEFORE PUBLIC LAUNCH
-/// rather than relying on placeholder values.
+/// ITEMS MARKED `TODO (OWNER CONFIGURATION)` CAN BE SET HERE OR UPDATED
+/// LIVE BY THE OWNER IN THE BUSINESS OWNER PORTAL (stored in Supabase `services`).
 class ServicePricingConfig {
-  /// Standard pre-booking advance required to confirm a booking.
-  static const double advanceBookingAmount = 100.0;
-
-  /// Exact cancellation and refund policy shown before booking confirmation.
-  static const String cancellationPolicyText =
-      '₹100 advance payment is required to confirm the booking. '
-      'The advance is non-refundable if the customer cancels. '
-      'Genuine exceptional reasons may be reviewed by Mopster.';
-
-  /// Payment verification transparency notice (no false automatic claims).
-  static const String paymentVerificationMethod = 'Manual Verification';
+  /// Payment verification transparency notice for QR payment after service.
   static const String paymentVerificationNotice =
-      'Advance payment via QR is manually verified by the Mopster team '
-      'against your UPI reference/receipt. Your booking advance will remain '
-      'pending verification until confirmed by the owner.';
+      'QR payments are verified manually by the Mopster owner after service '
+      'completion. Payment status remains "Awaiting Verification" until confirmed.';
 
   /// TODO (OWNER CONFIGURATION):
   /// Add your official Mopster UPI payment QR image to `assets/images/`
   /// (for example: `'assets/images/mopster_payment_qr.png'`), ensure it is
-  /// included under `flutter: assets:` in `pubspec.yaml`, and set that path here.
-  /// Leave empty (`''`) to show the labelled QR configuration placeholder.
+  /// declared in `pubspec.yaml`, and set that path here.
+  /// Leave empty (`''`) to display the clearly labelled QR placeholder.
   static const String paymentQrAssetPath = '';
 
   static bool get hasConfiguredQrAsset => paymentQrAssetPath.trim().isNotEmpty;
 
   /// TODO (OWNER CONFIGURATION):
-  /// Configure base prices (in ₹) and estimated durations for Car Washing
-  /// subcategories and Solar Cleaning below (or manage them in Supabase `services`).
-  /// Leaving `0.0` marks the rate as "To be confirmed by Mopster" without
-  /// inventing placeholder prices.
+  /// Default prices for Car Washing (External & Deep Cleaning) and Solar Cleaning.
+  /// Leaving `0.0` shows "Price not set" until configured here or updated via
+  /// the Business Owner Portal.
   static const double carWashExternalBasePrice = 0.0;
-  static const String carWashExternalDuration = 'To be confirmed';
+  static const String carWashExternalDuration = 'Time not set';
 
   static const double carWashDeepBasePrice = 0.0;
-  static const String carWashDeepDuration = 'To be confirmed';
+  static const String carWashDeepDuration = 'Time not set';
 
   static const double solarCleaningBasePrice = 0.0;
-  static const String solarCleaningDuration = 'To be confirmed';
+  static const String solarCleaningDuration = 'Time not set';
 }

@@ -299,9 +299,9 @@ class BookingCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            booking.isTotalAmountConfigured
-                                ? 'Total ${booking.formattedAmount} • Adv. ₹100'
-                                : 'Adv. ₹100 • Rate Pending',
+                            booking.paymentMethod,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               color: AppColors.mutedGreyText,
                               fontSize: 11,
@@ -310,10 +310,13 @@ class BookingCard extends StatelessWidget {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Balance: ${booking.formattedRemainingBalance}',
+                            booking.formattedAmount,
                             style: AppTypography.headingMedium(
-                              color: AppColors.primaryForestGreen,
-                              fontSize: 16,
+                              color: booking.isTotalAmountConfigured
+                                  ? AppColors.primaryForestGreen
+                                  : AppColors.mutedGreyText,
+                              fontSize:
+                                  booking.isTotalAmountConfigured ? 18 : 14,
                             ),
                           ),
                         ],

@@ -4,6 +4,7 @@ import '../config/colors.dart';
 import '../config/constants.dart';
 import '../config/typography.dart';
 import '../data/booking_storage.dart';
+import '../data/sample_services.dart';
 import '../models/service_item.dart';
 import '../services/auth_service.dart';
 import '../widgets/custom_button.dart';
@@ -130,11 +131,14 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
         );
       }
 
+      final latestService =
+          SampleServices.getById(widget.service.id) ?? widget.service;
+
       Navigator.push(
         context,
         MaterialPageRoute(
           builder: (context) => BookingSummaryScreen(
-            service: widget.service,
+            service: latestService,
             customerName: name,
             customerPhone: phone,
             dhuleArea: _selectedDhuleArea,
@@ -244,12 +248,23 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                           ],
                         ),
                       ),
-                      Text(
-                        widget.service.formattedPrice,
-                        style: AppTypography.headingMedium(
-                          color: AppColors.primaryForestGreen,
-                          fontSize: 19,
-                        ),
+                      ValueListenableBuilder<int>(
+                        valueListenable: SampleServices.pricingVersion,
+                        builder: (context, _, _) {
+                          final activeService =
+                              SampleServices.getById(widget.service.id) ??
+                                  widget.service;
+                          return Text(
+                            activeService.formattedPrice,
+                            style: AppTypography.headingMedium(
+                              color: activeService.isPriceConfigured
+                                  ? AppColors.primaryForestGreen
+                                  : AppColors.mutedGreyText,
+                              fontSize:
+                                  activeService.isPriceConfigured ? 19 : 13,
+                            ),
+                          );
+                        },
                       ),
                     ],
                   ),

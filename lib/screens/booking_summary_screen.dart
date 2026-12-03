@@ -39,15 +39,13 @@ class BookingSummaryScreen extends StatefulWidget {
 }
 
 class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
-  String _selectedPaymentMethod = 'cash'; // 'cash' or 'direct_upi' for remaining balance
-  bool _advancePaidSubmitted = false;
-  final TextEditingController _upiRefController = TextEditingController();
+  String _selectedPaymentMethod = 'cash'; // 'cash' or 'qr'
   bool _isSubmitting = false;
 
   @override
-  void dispose() {
-    _upiRefController.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    SampleServices.syncFromCloud();
   }
 
   String _generateBookingId() {
@@ -76,54 +74,23 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
       return;
     }
 
-    final verifiedService = SampleServices.allServices.firstWhere(
-      (s) => s.id == widget.service.id,
-      orElse: () => widget.service,
-    );
-
-    if (_advancePaidSubmitted &&
-        ServicePricingConfig.hasConfiguredQrAsset &&
-        _upiRefController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          backgroundColor: AppColors.statusPending,
-          content: const Text(
-            'Please enter your UPI Reference / Transaction ID so Mopster can verify your ₹100 advance.',
-          ),
-        ),
-      );
-      return;
-    }
+    // Always read the latest configured price so booking matches owner updates
+    final verifiedService = SampleServices.getById(widget.service.id) ?? widget.service;
 
     setState(() {
       _isSubmitting = true;
     });
 
     final currentUid = AuthService().currentUserId;
-    const double advanceAmt = ServicePricingConfig.advanceBookingAmount;
-    final String advRef = _upiRefController.text.trim();
+    final bool isQr = _selectedPaymentMethod == 'qr';
 
-    // Advance is NEVER automatically marked as Paid until manually verified by owner.
-    final String advanceStatus = _advancePaidSubmitted
-        ? 'Pending Manual Verification'
-        : 'Unpaid (₹100 Due)';
+    final String paymentMethodLabel =
+        isQr ? 'QR payment after service' : 'Cash after service';
 
-    final double remainingAmt = verifiedService.basePrice > advanceAmt
-        ? (verifiedService.basePrice - advanceAmt)
-        : 0.0;
-    final String balanceText = verifiedService.isPriceConfigured
-        ? '₹${remainingAmt.toStringAsFixed(0)} Pending'
-        : 'Pending Quote';
-
-    final String paymentMethodLabel = _selectedPaymentMethod == 'cash'
-        ? '₹100 Advance (QR) + Cash after service'
-        : '₹100 Advance (QR) + Direct UPI after service';
-
-    final String paymentStatusSummary =
-        'Advance: $advanceStatus | Balance: $balanceText';
+    // Never mark a payment as completed unless genuinely verified by owner
+    final String initialPaymentStatus = isQr
+        ? 'Pending (QR payment after service)'
+        : 'Pending (Cash after service)';
 
     final newBooking = BookingModel(
       id: _generateBookingId(),
@@ -140,13 +107,10 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
       timeSlot: widget.timeSlot,
       specialInstructions: widget.specialInstructions.trim(),
       paymentMethod: paymentMethodLabel,
-      paymentStatus: paymentStatusSummary,
+      paymentStatus: initialPaymentStatus,
       bookingStatus: 'Pending Approval',
       assignedStaff: 'Unassigned',
       createdAt: DateTime.now(),
-      advanceAmount: advanceAmt,
-      advanceStatus: advanceStatus,
-      advanceReference: advRef,
       workerName: '',
       workerPhone: '',
       workerBackgroundVerified: false,
@@ -187,442 +151,377 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
   Widget build(BuildContext context) {
     final dateFormatted =
         DateFormat('EEEE, dd MMMM yyyy').format(widget.bookingDate);
-    const double advanceAmt = ServicePricingConfig.advanceBookingAmount;
-    final bool hasPrice = widget.service.isPriceConfigured;
-    final double remainingBalance = hasPrice && widget.service.basePrice > advanceAmt
-        ? widget.service.basePrice - advanceAmt
-        : 0.0;
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        leading: Padding(
-          padding: const EdgeInsets.only(left: 12),
-          child: Center(
-            child: Container(
-              decoration: BoxDecoration(
-                color: AppColors.ivoryCard,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.softBorder),
-              ),
-              child: IconButton(
-                icon: const Icon(
-                  Icons.arrow_back_ios_new_rounded,
-                  color: AppColors.darkCharcoal,
-                  size: 16,
+    return ValueListenableBuilder<int>(
+      valueListenable: SampleServices.pricingVersion,
+      builder: (context, _, _) {
+        final activeService =
+            SampleServices.getById(widget.service.id) ?? widget.service;
+        final bool hasPrice = activeService.isPriceConfigured;
+
+        return Scaffold(
+          backgroundColor: AppColors.background,
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            scrolledUnderElevation: 0,
+            leading: Padding(
+              padding: const EdgeInsets.only(left: 12),
+              child: Center(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: AppColors.ivoryCard,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.softBorder),
+                  ),
+                  child: IconButton(
+                    icon: const Icon(
+                      Icons.arrow_back_ios_new_rounded,
+                      color: AppColors.darkCharcoal,
+                      size: 16,
+                    ),
+                    onPressed: () => Navigator.pop(context),
+                  ),
                 ),
-                onPressed: () => Navigator.pop(context),
               ),
             ),
+            title: Text(
+              'Booking Summary',
+              style: AppTypography.headingMedium(
+                color: AppColors.darkCharcoal,
+                fontSize: 18,
+              ),
+            ),
+            centerTitle: true,
           ),
-        ),
-        title: Text(
-          'Booking Summary',
-          style: AppTypography.headingMedium(
-            color: AppColors.darkCharcoal,
-            fontSize: 18,
-          ),
-        ),
-        centerTitle: true,
-      ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 12.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 1. Service Review Card
-              _buildSectionTitle('Selected Service'),
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.ivoryCard,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppColors.softBorder, width: 1.2),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.darkCharcoal.withOpacity(0.03),
-                      blurRadius: 16,
-                      offset: const Offset(0, 6),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(16),
-                      child: SizedBox(
-                        width: 58,
-                        height: 58,
-                        child: Image.asset(
-                          widget.service.imagePath,
-                          fit: BoxFit.cover,
-                          errorBuilder: (context, error, stackTrace) =>
-                              Container(
-                            decoration: BoxDecoration(
-                              color: AppColors.lightBeige,
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: AppColors.softBorder),
-                            ),
-                            child: Icon(
-                              widget.service.icon,
-                              color: AppColors.primaryForestGreen,
-                              size: 28,
-                            ),
-                          ),
+          body: SafeArea(
+            child: SingleChildScrollView(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 20.0, vertical: 12.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // 1. Service Review Card
+                  _buildSectionTitle('Selected Service'),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: AppColors.ivoryCard,
+                      borderRadius: BorderRadius.circular(20),
+                      border:
+                          Border.all(color: AppColors.softBorder, width: 1.2),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.darkCharcoal.withOpacity(0.03),
+                          blurRadius: 16,
+                          offset: const Offset(0, 6),
                         ),
-                      ),
+                      ],
                     ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            widget.service.title,
-                            style: AppTypography.headingSmall(
-                              color: AppColors.darkCharcoal,
-                              fontSize: 16,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.lightBeige,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              '${widget.service.categoryName} • ${widget.service.duration}',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.primaryForestGreen,
+                    child: Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(16),
+                          child: SizedBox(
+                            width: 58,
+                            height: 58,
+                            child: Image.asset(
+                              activeService.imagePath,
+                              fit: BoxFit.cover,
+                              errorBuilder: (context, error, stackTrace) =>
+                                  Container(
+                                decoration: BoxDecoration(
+                                  color: AppColors.lightBeige,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border:
+                                      Border.all(color: AppColors.softBorder),
+                                ),
+                                child: Icon(
+                                  activeService.icon,
+                                  color: AppColors.primaryForestGreen,
+                                  size: 28,
+                                ),
                               ),
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: AppColors.lightBeige,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppColors.softBorder),
-                      ),
-                      child: Text(
-                        widget.service.formattedPrice,
-                        style: AppTypography.headingSmall(
-                          color: AppColors.primaryForestGreen,
-                          fontSize: hasPrice ? 16 : 12,
                         ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 24),
-
-              // 2. Schedule & Location Details
-              _buildSectionTitle('Appointment & Dhule Address'),
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: AppColors.ivoryCard,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppColors.softBorder, width: 1.2),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.darkCharcoal.withOpacity(0.03),
-                      blurRadius: 14,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  children: [
-                    _buildDetailRow(
-                      icon: Icons.calendar_month_rounded,
-                      label: 'Preferred Date',
-                      value: dateFormatted,
-                    ),
-                    const Divider(height: 24, color: AppColors.softBorder),
-                    _buildDetailRow(
-                      icon: Icons.access_time_filled_rounded,
-                      label: 'Preferred Slot',
-                      value: widget.timeSlot,
-                    ),
-                    const Divider(height: 24, color: AppColors.softBorder),
-                    _buildDetailRow(
-                      icon: Icons.person_rounded,
-                      label: 'Customer',
-                      value: '${widget.customerName} • ${widget.customerPhone}',
-                    ),
-                    const Divider(height: 24, color: AppColors.softBorder),
-                    _buildDetailRow(
-                      icon: Icons.location_on_rounded,
-                      label: 'Service Address',
-                      value:
-                          '${widget.fullAddress}\nLocality: ${widget.dhuleArea}, Dhule',
-                    ),
-                    if (widget.specialInstructions.isNotEmpty) ...[
-                      const Divider(height: 24, color: AppColors.softBorder),
-                      _buildDetailRow(
-                        icon: Icons.chat_bubble_outline_rounded,
-                        label: 'Notes',
-                        value: widget.specialInstructions,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 24),
-
-              // 3. Pre-Booking ₹100 Advance & QR Payment Card
-              _buildSectionTitle('Pre-Booking Advance Payment (₹100)'),
-              const SizedBox(height: 10),
-              _buildAdvancePaymentQrCard(),
-
-              const SizedBox(height: 24),
-
-              // 4. Remaining Balance Payment Method
-              _buildSectionTitle('Remaining Balance Payment Method'),
-              const SizedBox(height: 4),
-              const Text(
-                'Choose how you will pay the remaining balance after service completion:',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: AppColors.mutedGreyText,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              _buildPaymentOption(
-                value: 'cash',
-                title: 'Cash After Service',
-                subtitle:
-                    'Pay the remaining balance in cash directly to your service specialist upon completion.',
-                icon: Icons.payments_rounded,
-              ),
-
-              const SizedBox(height: 10),
-
-              _buildPaymentOption(
-                value: 'direct_upi',
-                title: 'Direct UPI After Service',
-                subtitle:
-                    'Pay the remaining balance via UPI upon service completion.',
-                icon: Icons.qr_code_2_rounded,
-              ),
-
-              const SizedBox(height: 24),
-
-              // 5. Price Breakdown
-              _buildSectionTitle('Bill Details'),
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: AppColors.ivoryCard,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppColors.softBorder, width: 1.2),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.darkCharcoal.withOpacity(0.03),
-                      blurRadius: 14,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  children: [
-                    _buildBillRow(
-                      'Service Total',
-                      hasPrice
-                          ? widget.service.formattedPrice
-                          : 'To be confirmed by Mopster',
-                    ),
-                    const SizedBox(height: 10),
-                    _buildBillRow(
-                      'Booking Advance Due Now',
-                      '₹${advanceAmt.toStringAsFixed(0)}',
-                      isGreen: true,
-                    ),
-                    const SizedBox(height: 10),
-                    _buildBillRow(
-                      'Remaining Balance (After Service)',
-                      hasPrice
-                          ? '₹${remainingBalance.toStringAsFixed(0)}'
-                          : 'Confirmed rate minus ₹100',
-                    ),
-                    const Divider(height: 26, color: AppColors.softBorder),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Expanded(
-                          child: Text(
-                            'Advance Status Upon Submit',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.darkCharcoal,
-                            ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                activeService.title,
+                                style: AppTypography.headingSmall(
+                                  color: AppColors.darkCharcoal,
+                                  fontSize: 16,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.lightBeige,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  '${activeService.categoryName} • ${activeService.duration}',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.primaryForestGreen,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                         Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 5),
+                              horizontal: 10, vertical: 6),
                           decoration: BoxDecoration(
                             color: AppColors.lightBeige,
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(12),
                             border: Border.all(color: AppColors.softBorder),
                           ),
                           child: Text(
-                            _advancePaidSubmitted
-                                ? 'Pending Verification'
-                                : 'Unpaid (₹100 Due)',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.statusPending,
+                            activeService.formattedPrice,
+                            style: AppTypography.headingSmall(
+                              color: hasPrice
+                                  ? AppColors.primaryForestGreen
+                                  : AppColors.mutedGreyText,
+                              fontSize: hasPrice ? 16 : 12,
                             ),
                           ),
                         ),
                       ],
                     ),
-                  ],
-                ),
-              ),
+                  ),
 
-              const SizedBox(height: 20),
+                  const SizedBox(height: 24),
 
-              // 6. Cancellation & Refund Policy Banner (Required verbatim notice)
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFFBEB),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFFFDE68A), width: 1.2),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: const [
-                    Icon(
-                      Icons.policy_outlined,
-                      color: Color(0xFFB45309),
-                      size: 20,
+                  // 2. Schedule & Location Details
+                  _buildSectionTitle('Appointment & Dhule Address'),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: AppColors.ivoryCard,
+                      borderRadius: BorderRadius.circular(20),
+                      border:
+                          Border.all(color: AppColors.softBorder, width: 1.2),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.darkCharcoal.withOpacity(0.03),
+                          blurRadius: 14,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
                     ),
-                    SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Booking & Cancellation Policy',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w800,
-                              color: Color(0xFF92400E),
-                            ),
-                          ),
-                          SizedBox(height: 4),
-                          Text(
-                            ServicePricingConfig.cancellationPolicyText,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Color(0xFF78350F),
-                              fontWeight: FontWeight.w600,
-                              height: 1.45,
-                            ),
+                    child: Column(
+                      children: [
+                        _buildDetailRow(
+                          icon: Icons.calendar_month_rounded,
+                          label: 'Preferred Date',
+                          value: dateFormatted,
+                        ),
+                        const Divider(height: 24, color: AppColors.softBorder),
+                        _buildDetailRow(
+                          icon: Icons.access_time_filled_rounded,
+                          label: 'Preferred Slot',
+                          value: widget.timeSlot,
+                        ),
+                        const Divider(height: 24, color: AppColors.softBorder),
+                        _buildDetailRow(
+                          icon: Icons.person_rounded,
+                          label: 'Customer',
+                          value:
+                              '${widget.customerName} • ${widget.customerPhone}',
+                        ),
+                        const Divider(height: 24, color: AppColors.softBorder),
+                        _buildDetailRow(
+                          icon: Icons.location_on_rounded,
+                          label: 'Service Address',
+                          value:
+                              '${widget.fullAddress}\nLocality: ${widget.dhuleArea}, Dhule',
+                        ),
+                        if (widget.specialInstructions.isNotEmpty) ...[
+                          const Divider(
+                              height: 24, color: AppColors.softBorder),
+                          _buildDetailRow(
+                            icon: Icons.chat_bubble_outline_rounded,
+                            label: 'Notes',
+                            value: widget.specialInstructions,
                           ),
                         ],
-                      ),
+                      ],
                     ),
+                  ),
+
+                  const SizedBox(height: 24),
+
+                  // 3. Payment Method (Strictly Cash after service OR QR payment after service)
+                  _buildSectionTitle('Payment Method'),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Pay the full service amount after the service is completed:',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.mutedGreyText,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  _buildPaymentOption(
+                    value: 'cash',
+                    title: 'Cash after service',
+                    subtitle:
+                        'Pay the full service amount in cash after completion.',
+                    icon: Icons.payments_rounded,
+                  ),
+
+                  const SizedBox(height: 10),
+
+                  _buildPaymentOption(
+                    value: 'qr',
+                    title: 'QR payment after service',
+                    subtitle:
+                        'Scan the Mopster payment QR after completion. Owner verifies QR receipt manually.',
+                    icon: Icons.qr_code_2_rounded,
+                  ),
+
+                  if (_selectedPaymentMethod == 'qr') ...[
+                    const SizedBox(height: 12),
+                    _buildQrPreviewCard(),
                   ],
-                ),
-              ),
 
-              const SizedBox(height: 14),
+                  const SizedBox(height: 24),
 
-              // Approval Required Notice
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: AppColors.lightBeige,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.softBorder),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: const [
-                    Icon(
-                      Icons.hourglass_top_rounded,
-                      color: AppColors.accentOlive,
-                      size: 20,
-                    ),
-                    SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'Approval Required: This booking request will be saved as "Pending Approval". The business owner will review your booking and advance payment before confirming.',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppColors.darkCharcoal,
-                          fontWeight: FontWeight.w600,
-                          height: 1.4,
+                  // 4. Price Breakdown
+                  _buildSectionTitle('Bill Details'),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: AppColors.ivoryCard,
+                      borderRadius: BorderRadius.circular(20),
+                      border:
+                          Border.all(color: AppColors.softBorder, width: 1.2),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.darkCharcoal.withOpacity(0.03),
+                          blurRadius: 14,
+                          offset: const Offset(0, 4),
                         ),
-                      ),
+                      ],
                     ),
-                  ],
-                ),
+                    child: Column(
+                      children: [
+                        _buildBillRow(
+                          'Service Rate',
+                          activeService.formattedPrice,
+                        ),
+                        const SizedBox(height: 10),
+                        _buildBillRow(
+                          'Payment Schedule',
+                          'Pay after service completion',
+                          isGreen: true,
+                        ),
+                        const Divider(height: 24, color: AppColors.softBorder),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'Total Payable After Service',
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.darkCharcoal,
+                              ),
+                            ),
+                            Text(
+                              activeService.formattedPrice,
+                              style: AppTypography.headingLarge(
+                                color: hasPrice
+                                    ? AppColors.primaryForestGreen
+                                    : AppColors.mutedGreyText,
+                                fontSize: hasPrice ? 20 : 14,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  // Approval Required Notice
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: AppColors.lightBeige,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: AppColors.softBorder),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: const [
+                        Icon(
+                          Icons.hourglass_top_rounded,
+                          color: AppColors.accentOlive,
+                          size: 20,
+                        ),
+                        SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Approval Required: This booking request will be saved as "Pending Approval". The business owner will review your requested time and address before confirming.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.darkCharcoal,
+                              fontWeight: FontWeight.w600,
+                              height: 1.4,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 28),
+
+                  // Submit Request Button
+                  CustomButton(
+                    text: 'Submit Booking Request',
+                    icon: Icons.arrow_forward_rounded,
+                    isLoading: _isSubmitting,
+                    onPressed: _isSubmitting ? null : _handleConfirmBooking,
+                  ),
+
+                  const SizedBox(height: 24),
+                ],
               ),
-
-              const SizedBox(height: 28),
-
-              // Submit Request Button
-              CustomButton(
-                text: 'Submit Booking Request',
-                icon: Icons.arrow_forward_rounded,
-                isLoading: _isSubmitting,
-                onPressed: _isSubmitting ? null : _handleConfirmBooking,
-              ),
-
-              const SizedBox(height: 24),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
-  Widget _buildAdvancePaymentQrCard() {
+  Widget _buildQrPreviewCard() {
     final bool hasQr = ServicePricingConfig.hasConfiguredQrAsset;
 
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.ivoryCard,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.softBorder, width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.darkCharcoal.withOpacity(0.03),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.softBorderStrong, width: 1.2),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -631,9 +530,9 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               const Text(
-                'Scan Mopster QR to Pay ₹100',
+                'Mopster Payment QR',
                 style: TextStyle(
-                  fontSize: 14.5,
+                  fontSize: 14,
                   fontWeight: FontWeight.w800,
                   color: AppColors.darkCharcoal,
                 ),
@@ -646,9 +545,9 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: const Text(
-                  'MANUAL VERIFY',
+                  'PAY AFTER SERVICE',
                   style: TextStyle(
-                    fontSize: 10,
+                    fontSize: 9.5,
                     fontWeight: FontWeight.w800,
                     color: AppColors.primaryForestGreen,
                   ),
@@ -657,20 +556,18 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
             ],
           ),
           const SizedBox(height: 12),
-
-          // QR Image or Clearly Labelled Placeholder Slot
           Center(
             child: Container(
               width: 210,
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(18),
+                borderRadius: BorderRadius.circular(16),
                 border: Border.all(
                   color: hasQr
                       ? AppColors.primaryForestGreen
                       : AppColors.softBorderStrong,
-                  width: 1.5,
+                  width: 1.4,
                 ),
               ),
               child: hasQr
@@ -698,10 +595,7 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
                   : _buildQrPlaceholderInner(),
             ),
           ),
-
-          const SizedBox(height: 14),
-
-          // Manual verification transparency note
+          const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -729,65 +623,6 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
               ],
             ),
           ),
-
-          const SizedBox(height: 14),
-
-          Material(
-            color: Colors.transparent,
-            child: CheckboxListTile(
-              value: _advancePaidSubmitted,
-              onChanged: (val) {
-                setState(() {
-                  _advancePaidSubmitted = val ?? false;
-                });
-              },
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              activeColor: AppColors.primaryForestGreen,
-              title: const Text(
-                'I have paid ₹100 advance via QR (submit for owner manual verification)',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.darkCharcoal,
-                ),
-              ),
-            ),
-          ),
-
-          if (_advancePaidSubmitted) ...[
-            const SizedBox(height: 6),
-            TextField(
-              controller: _upiRefController,
-              decoration: InputDecoration(
-                labelText: 'UPI Reference / Transaction ID (UTR)',
-                hintText: 'e.g. 12-digit UPI Ref No. for owner verification',
-                labelStyle: const TextStyle(
-                    fontSize: 12, color: AppColors.mutedGreyText),
-                hintStyle: const TextStyle(
-                    fontSize: 12, color: AppColors.mutedGreyText),
-                prefixIcon: const Icon(Icons.receipt_long_rounded,
-                    size: 18, color: AppColors.primaryForestGreen),
-                filled: true,
-                fillColor: AppColors.lightBeige.withOpacity(0.5),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppColors.softBorder),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppColors.softBorder),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(
-                      color: AppColors.primaryForestGreen, width: 1.5),
-                ),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              ),
-            ),
-          ],
         ],
       ),
     );
@@ -798,8 +633,8 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 110,
-          height: 110,
+          width: 100,
+          height: 100,
           decoration: BoxDecoration(
             color: AppColors.lightBeige,
             borderRadius: BorderRadius.circular(14),
@@ -807,13 +642,13 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
           ),
           child: const Icon(
             Icons.qr_code_2_rounded,
-            size: 68,
+            size: 62,
             color: AppColors.primaryForestGreen,
           ),
         ),
         const SizedBox(height: 10),
         const Text(
-          'Mopster UPI QR Placeholder',
+          'Mopster Payment QR Placeholder',
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 12.5,

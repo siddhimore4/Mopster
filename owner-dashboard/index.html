@@ -219,6 +219,22 @@
         </div>
       </div>
 
+      <!-- Owner Portal View Switcher -->
+      <div class="flex items-center gap-2 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-xs w-fit">
+        <button onclick="switchDashboardTab('bookings')" id="mainTabBookings"
+          class="px-4 py-2 rounded-xl text-xs font-extrabold bg-slate-900 text-white transition flex items-center gap-2">
+          <i data-lucide="calendar-check" class="w-4 h-4"></i>
+          <span>Bookings Management</span>
+        </button>
+        <button onclick="switchDashboardTab('pricing')" id="mainTabPricing"
+          class="px-4 py-2 rounded-xl text-xs font-extrabold text-slate-600 hover:text-brand-charcoal hover:bg-slate-100 transition flex items-center gap-2">
+          <i data-lucide="indian-rupee" class="w-4 h-4"></i>
+          <span>Service Pricing (Car & Solar)</span>
+        </button>
+      </div>
+
+      <!-- VIEW A: BOOKINGS MANAGEMENT -->
+      <div id="bookingsSectionView" class="space-y-6">
       <!-- Filters & Search Toolbar -->
       <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-4">
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -276,11 +292,41 @@
 
       <!-- Bookings List Container -->
       <div id="bookingsList" class="space-y-4"></div>
+      </div>
+
+      <!-- VIEW B: SERVICE PRICING MANAGEMENT (CAR WASHING & SOLAR CLEANING) -->
+      <div id="pricingSectionView" class="hidden space-y-6">
+        <div class="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div>
+              <h2 class="text-lg font-extrabold text-brand-charcoal">Service Price Management</h2>
+              <p class="text-xs text-slate-500 mt-0.5">
+                Configure prices for <strong class="text-brand-charcoal">Car Washing (External &amp; Deep Cleaning)</strong> and <strong class="text-brand-charcoal">Solar Cleaning</strong>. Saved prices sync automatically to the customer app.
+              </p>
+            </div>
+            <button onclick="fetchServices(true)"
+              class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 self-start sm:self-auto">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+              <span>Refresh Prices</span>
+            </button>
+          </div>
+
+          <div id="editableServicesGrid" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+        </div>
+
+        <div class="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-3">
+          <div class="border-b border-slate-100 pb-3">
+            <h3 class="text-sm font-extrabold text-brand-charcoal">Existing Home Cleaning &amp; Gardening Services (Fixed)</h3>
+            <p class="text-[11px] text-slate-500 mt-0.5">Existing service rates remain locked and unchanged.</p>
+          </div>
+          <div id="lockedServicesList" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+        </div>
+      </div>
 
     </main>
   </div>
 
-  <!-- ==================== 3. MODAL: WORKER ASSIGNMENT, PAYMENT, REFUND & STATUS ==================== -->
+  <!-- ==================== 3. MODAL: WORKER ASSIGNMENT, PAYMENT & STATUS ==================== -->
   <div id="actionModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
     <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-100 space-y-4 my-6 animate-scaleIn max-h-[92vh] overflow-y-auto custom-scroll">
       <div class="flex items-center justify-between border-b border-slate-100 pb-4">
@@ -326,45 +372,35 @@
           </select>
         </div>
 
-        <!-- Advance & Balance Payment Recording (Requirement 6) -->
+        <!-- Post-Service Payment Verification (Cash or QR) -->
         <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
-          <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider">Advance (₹100) & Remaining Balance</label>
+          <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider">Payment Status (After Service)</label>
           <div class="grid grid-cols-2 gap-2 text-xs font-bold">
-            <button type="button" onclick="setAdvanceStatusOption('Paid')"
+            <button type="button" onclick="setPaymentOption('QR Verified')"
               class="p-2 bg-white border border-slate-200 hover:border-emerald-500 rounded-xl text-center hover:bg-emerald-50 text-emerald-700">
-              Verify ₹100 Advance Paid
+              Verify QR Payment Paid
             </button>
-            <button type="button" onclick="setAdvanceStatusOption('Unpaid')"
+            <button type="button" onclick="setPaymentOption('Cash Paid')"
+              class="p-2 bg-white border border-slate-200 hover:border-emerald-500 rounded-xl text-center hover:bg-emerald-50 text-emerald-700">
+              Mark Paid via Cash
+            </button>
+            <button type="button" onclick="setPaymentOption('Awaiting QR')"
               class="p-2 bg-white border border-slate-200 hover:border-amber-500 rounded-xl text-center hover:bg-amber-50 text-amber-800">
-              Mark Advance Unpaid
+              Awaiting QR Verification
             </button>
-            <button type="button" onclick="setPaymentOption('Paid via Direct UPI')"
-              class="p-2 bg-white border border-slate-200 hover:border-emerald-500 rounded-xl text-center hover:bg-emerald-50 text-emerald-700">
-              Balance Paid via UPI
-            </button>
-            <button type="button" onclick="setPaymentOption('Paid via Cash')"
-              class="p-2 bg-white border border-slate-200 hover:border-emerald-500 rounded-xl text-center hover:bg-emerald-50 text-emerald-700">
-              Balance Paid via Cash
+            <button type="button" onclick="setPaymentOption('Pending')"
+              class="p-2 bg-white border border-slate-200 hover:border-slate-400 rounded-xl text-center hover:bg-slate-100 text-slate-700">
+              Reset to Pending
             </button>
           </div>
-          <p class="text-[11px] text-slate-600" id="currentAdvanceStatusText">Advance: Unpaid</p>
-          <p class="text-[11px] text-slate-500" id="currentPaymentStatusText">Balance Status: Pending</p>
+          <p class="text-[11px] text-slate-600" id="currentPaymentMethodText">Method: Cash after service</p>
+          <p class="text-[11px] text-slate-500" id="currentPaymentStatusText">Status: Pending (Pay after service)</p>
         </div>
 
-        <!-- Cancellation & Refund Review Section (Requirement 7) -->
-        <div id="refundReviewSection" class="hidden p-3.5 rounded-2xl bg-red-50/70 border border-red-200 space-y-2.5">
-          <label class="block text-xs font-bold text-red-900 uppercase tracking-wider">Cancellation & Exceptional Refund Review</label>
+        <!-- Cancellation Reason Display -->
+        <div id="cancelReasonSection" class="hidden p-3.5 rounded-2xl bg-red-50/70 border border-red-200 space-y-1.5">
+          <label class="block text-xs font-bold text-red-900 uppercase tracking-wider">Booking Cancellation Reason</label>
           <p class="text-xs text-red-800" id="modalCancelReasonText">Reason: —</p>
-          <select id="refundStatusSelect" class="w-full p-2.5 text-xs bg-white border border-red-200 rounded-xl font-bold text-slate-800">
-            <option value="">No Change / Keep Policy Default</option>
-            <option value="Under Review (Exceptional Reason Submitted)">Under Review</option>
-            <option value="Non-Refundable (Policy Applies)">Non-Refundable (Policy Applies)</option>
-            <option value="Declined (Non-Refundable Policy Applies)">Declined (Non-Refundable Policy Applies)</option>
-            <option value="Refund Approved (Pending Processing)">Refund Approved (Pending Processing)</option>
-            <option value="Refund Processed (₹100 Returned)">Refund Processed (₹100 Returned)</option>
-          </select>
-          <input type="text" id="refundNoteInput" placeholder="Owner review note (visible to customer)..."
-            class="w-full px-3 py-2 text-xs bg-white border border-red-200 rounded-xl focus:outline-none">
         </div>
       </div>
 
@@ -495,7 +531,184 @@
       }
 
       fetchBookings();
+      fetchServices();
       setupRealtime();
+    }
+
+    function switchDashboardTab(tab) {
+      const bookingsView = document.getElementById('bookingsSectionView');
+      const pricingView = document.getElementById('pricingSectionView');
+      const btnBookings = document.getElementById('mainTabBookings');
+      const btnPricing = document.getElementById('mainTabPricing');
+
+      if (tab === 'pricing') {
+        bookingsView.classList.add('hidden');
+        pricingView.classList.remove('hidden');
+        btnPricing.classList.add('bg-slate-900', 'text-white');
+        btnPricing.classList.remove('text-slate-600', 'hover:text-brand-charcoal', 'hover:bg-slate-100');
+        btnBookings.classList.remove('bg-slate-900', 'text-white');
+        btnBookings.classList.add('text-slate-600', 'hover:text-brand-charcoal', 'hover:bg-slate-100');
+        fetchServices();
+      } else {
+        pricingView.classList.add('hidden');
+        bookingsView.classList.remove('hidden');
+        btnBookings.classList.add('bg-slate-900', 'text-white');
+        btnBookings.classList.remove('text-slate-600', 'hover:text-brand-charcoal', 'hover:bg-slate-100');
+        btnPricing.classList.remove('bg-slate-900', 'text-white');
+        btnPricing.classList.add('text-slate-600', 'hover:text-brand-charcoal', 'hover:bg-slate-100');
+      }
+    }
+
+    const OWNER_EDITABLE_CATALOG = [
+      {
+        id: 'car_wash_external',
+        title: 'External Car Wash',
+        category: 'car_washing',
+        duration: 'Time not set',
+        short_description: 'Doorstep exterior foam wash, rinse, tyre cleaning, and microfiber dry.',
+        full_description: 'Exterior foam wash and rinse at your location in Dhule, covering body panels, windshields, mirrors, wheel arches, tyres, and streak-free microfiber drying.',
+        inclusions: ['Exterior body foam wash and high-pressure/bucket rinse', 'Windshield, windows & side-mirror wipe-down', 'Tyre, rim & wheel-arch exterior cleaning', 'Streak-free microfiber towel drying'],
+        exclusions: ['Interior vacuuming or upholstery shampooing', 'Engine bay detailing or mechanical repairs'],
+        tag: 'External',
+        is_popular: true
+      },
+      {
+        id: 'car_wash_deep',
+        title: 'Car Deep Cleaning',
+        category: 'car_washing',
+        duration: 'Time not set',
+        short_description: 'Complete exterior wash plus interior vacuuming, dashboard & seat detailing.',
+        full_description: 'Comprehensive car deep cleaning at your doorstep covering exterior wash along with thorough interior vacuuming, mats washing, dashboard & door-pad conditioning, and glass polishing.',
+        inclusions: ['Complete exterior wash & microfiber finish', 'Full interior vacuuming (seats, carpets, boot space)', 'Dashboard, console, AC vents & door panels sanitization', 'Floor mats wash & interior glass cleaning'],
+        exclusions: ['Mechanical repairs or paint correction/polishing', 'Deep stain extraction on torn leather upholstery'],
+        tag: 'Deep Cleaning',
+        is_popular: true
+      },
+      {
+        id: 'solar_cleaning',
+        title: 'Solar Panel Cleaning',
+        category: 'solar_cleaning',
+        duration: 'Time not set',
+        short_description: 'Safe, scratch-free rooftop solar panel washing for optimal energy output.',
+        full_description: 'Safe solar panel cleaning performed by trained Mopster staff using non-abrasive soft brushes and clean water during low-sunlight hours to remove dust, bird droppings, and grime without damaging panel coatings.',
+        inclusions: ['Soft non-abrasive brush & gentle water rinse', 'Dust, grime & bird-dropping removal', 'Frame and panel surface wipe-down', 'Safe rooftop working practices'],
+        exclusions: ['Electrical inverter repair or wiring work', 'Panel unmounting or structural roof repairs'],
+        tag: 'Solar Care',
+        is_popular: true
+      }
+    ];
+    const OWNER_EDITABLE_IDS = new Set(OWNER_EDITABLE_CATALOG.map(s => s.id));
+    let cloudServicesMap = {};
+
+    async function fetchServices(isManual = false) {
+      try {
+        const { data, error } = await supabaseClient
+          .from('services')
+          .select('id, title, category, base_price, duration')
+          .order('category', { ascending: true });
+        if (error) throw error;
+        cloudServicesMap = {};
+        (data || []).forEach(row => {
+          cloudServicesMap[row.id] = row;
+        });
+        renderServicePricing();
+      } catch (err) {
+        console.error('Fetch services note:', err);
+        renderServicePricing();
+        if (isManual) alert('Could not refresh services: ' + err.message);
+      }
+    }
+
+    function renderServicePricing() {
+      const editableGrid = document.getElementById('editableServicesGrid');
+      const lockedList = document.getElementById('lockedServicesList');
+      if (!editableGrid || !lockedList) return;
+
+      editableGrid.innerHTML = OWNER_EDITABLE_CATALOG.map(svc => {
+        const cloud = cloudServicesMap[svc.id];
+        const priceNum = cloud ? Number(cloud.base_price || 0) : 0;
+        const priceBadge = priceNum > 0
+          ? `<span class="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 text-xs font-extrabold">₹${priceNum.toLocaleString('en-IN')}</span>`
+          : `<span class="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 text-xs font-extrabold">Price not set</span>`;
+        const catLabel = svc.category === 'solar_cleaning' ? 'Solar Cleaning' : 'Car Washing';
+
+        return `
+          <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 flex flex-col justify-between gap-3">
+            <div class="space-y-1">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-extrabold uppercase tracking-wider text-brand-mint">${catLabel}</span>
+                ${priceBadge}
+              </div>
+              <h4 class="font-extrabold text-sm text-brand-charcoal">${escapeHtml(svc.title)}</h4>
+              <p class="text-[11px] text-slate-500">${escapeHtml(svc.short_description)}</p>
+            </div>
+            <div class="flex items-center gap-2 pt-2 border-t border-slate-200/80">
+              <div class="relative flex-1">
+                <span class="absolute left-3 top-2.5 text-xs font-bold text-slate-500">₹</span>
+                <input type="number" min="0" step="1" id="priceInput_${svc.id}" value="${priceNum > 0 ? priceNum : ''}" placeholder="Enter ₹"
+                  class="w-full pl-7 pr-3 py-2 text-sm font-bold bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-mint/50">
+              </div>
+              <button type="button" onclick="saveServicePrice('${svc.id}')" id="savePriceBtn_${svc.id}"
+                class="px-3.5 py-2 rounded-xl bg-brand-mint hover:bg-brand-mintDark text-white text-xs font-extrabold transition shrink-0">
+                Save
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      const lockedRows = Object.values(cloudServicesMap).filter(r => !OWNER_EDITABLE_IDS.has(r.id));
+      lockedList.innerHTML = lockedRows.length === 0
+        ? `<p class="text-xs text-slate-500 col-span-full">Existing Home Cleaning &amp; Gardening services load from Supabase when synced.</p>`
+        : lockedRows.map(r => `
+            <div class="p-3 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <p class="text-xs font-bold text-brand-charcoal truncate">${escapeHtml(r.title || r.id)}</p>
+                <p class="text-[10.5px] text-slate-500 uppercase">${escapeHtml(r.category || '')} • ₹${Number(r.base_price || 0).toLocaleString('en-IN')}</p>
+              </div>
+              <span class="px-2 py-0.5 rounded-md bg-slate-200 text-slate-600 text-[10px] font-bold shrink-0">Fixed Rate</span>
+            </div>
+          `).join('');
+    }
+
+    async function saveServicePrice(serviceId) {
+      if (!OWNER_EDITABLE_IDS.has(serviceId)) return;
+      const spec = OWNER_EDITABLE_CATALOG.find(s => s.id === serviceId);
+      const input = document.getElementById(`priceInput_${serviceId}`);
+      const btn = document.getElementById(`savePriceBtn_${serviceId}`);
+      if (!spec || !input) return;
+
+      const raw = input.value.trim();
+      const val = raw === '' ? 0 : Number(raw);
+      if (Number.isNaN(val) || val < 0) {
+        alert('Please enter a valid price (0 or higher).');
+        return;
+      }
+
+      if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
+      try {
+        const { error } = await supabaseClient
+          .from('services')
+          .upsert({
+            id: spec.id,
+            title: spec.title,
+            category: spec.category,
+            short_description: spec.short_description,
+            full_description: spec.full_description,
+            base_price: val,
+            duration: spec.duration,
+            inclusions: spec.inclusions,
+            exclusions: spec.exclusions,
+            tag: spec.tag,
+            is_popular: spec.is_popular
+          }, { onConflict: 'id' });
+        if (error) throw error;
+        await fetchServices();
+      } catch (err) {
+        alert('Failed to update service price: ' + err.message);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Save'; }
+      }
     }
 
     // Metadata helpers compatible with Flutter app [MOPSTER_META:{...}] and [MOPSTER_REVIEW:{...}]
@@ -553,12 +766,8 @@
       const legacyRealStaff = !UNASSIGNED_PLACEHOLDERS.has(staffTrim.toLowerCase()) ? staffTrim : '';
       return {
         cleanNotes: removeTag(removeTag(raw, META_PREFIX), REVIEW_PREFIX),
-        advanceAmount: b.advance_amount ?? meta.advAmt ?? 100,
-        advanceStatus: b.advance_status ?? meta.advSt ?? ((b.payment_status || '').toLowerCase().includes('paid') ? 'Paid (₹100 Verified)' : 'Unpaid (₹100 Due)'),
-        advanceReference: b.advance_reference ?? meta.advRef ?? '',
+        paymentReference: b.payment_reference ?? meta.payRef ?? '',
         cancellationReason: b.cancellation_reason ?? meta.cReason ?? '',
-        refundStatus: b.refund_status ?? meta.refSt ?? '',
-        refundReviewNote: b.refund_review_note ?? meta.refNote ?? '',
         workerName: b.worker_name ?? meta.wName ?? legacyRealStaff,
         workerPhone: b.worker_phone ?? meta.wPhone ?? '',
         workerVerified: Boolean(b.worker_background_verified ?? meta.wVer ?? false),
@@ -569,14 +778,10 @@
       const reviewJson = extractTagJson(raw || '', REVIEW_PREFIX);
       const cleanNote = removeTag(removeTag(raw || '', META_PREFIX), REVIEW_PREFIX);
       const cleanMeta = {
-        advAmt: metaObj.advanceAmount ?? 100,
-        advSt: metaObj.advanceStatus || 'Unpaid (₹100 Due)',
         wVer: Boolean(metaObj.workerVerified),
       };
-      if (metaObj.advanceReference) cleanMeta.advRef = metaObj.advanceReference;
+      if (metaObj.paymentReference) cleanMeta.payRef = metaObj.paymentReference;
       if (metaObj.cancellationReason) cleanMeta.cReason = metaObj.cancellationReason;
-      if (metaObj.refundStatus) cleanMeta.refSt = metaObj.refundStatus;
-      if (metaObj.refundReviewNote) cleanMeta.refNote = metaObj.refundReviewNote;
       if (metaObj.workerName) cleanMeta.wName = metaObj.workerName;
       if (metaObj.workerPhone) cleanMeta.wPhone = metaObj.workerPhone;
 
@@ -836,14 +1041,12 @@
 
       const cleanPhone = (b.customer_phone || '').replace(/\D/g, '');
       const totalNum = Number(b.total_amount || 0);
-      const advAmt = Number(meta.advanceAmount || 100);
       const hasConfiguredTotal = totalNum > 0;
-      const remainingNum = hasConfiguredTotal && totalNum > advAmt ? totalNum - advAmt : 0;
-      const totalStr = hasConfiguredTotal ? `₹${totalNum.toLocaleString('en-IN')}` : 'Quote Pending';
-      const remainingStr = hasConfiguredTotal ? `₹${remainingNum.toLocaleString('en-IN')}` : `Rate - ₹${advAmt}`;
-
-      const advPaid = (meta.advanceStatus || '').toLowerCase().includes('paid') || (meta.advanceStatus || '').toLowerCase().includes('verified');
-      const balPaid = (b.payment_status || '').toLowerCase().includes('balance: paid') || ((b.payment_status || '').toLowerCase().startsWith('paid') && !(b.payment_status || '').toLowerCase().includes('pending'));
+      const totalStr = hasConfiguredTotal ? `₹${totalNum.toLocaleString('en-IN')}` : 'Price not set';
+      const paySt = b.payment_status || 'Pending (Pay after service)';
+      const payLower = paySt.toLowerCase();
+      const isPayVerified = !payLower.includes('pending') && !payLower.includes('awaiting') && !payLower.includes('unpaid') && (payLower.includes('paid') || payLower.includes('verified'));
+      const isAwaitingQr = payLower.includes('awaiting');
 
       return `
         <div class="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-xs hover:shadow-md transition">
@@ -862,18 +1065,15 @@
               </div>
             </div>
 
-            <!-- Amount, Advance & Balance Status -->
+            <!-- Amount & Payment Verification Status -->
             <div class="flex flex-col items-end gap-1 self-end sm:self-auto">
               <div class="flex items-center gap-2 flex-wrap justify-end">
                 <p class="text-lg font-black text-brand-charcoal">${totalStr}</p>
-                <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold ${advPaid ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
-                  Adv ₹${advAmt}: ${escapeHtml(meta.advanceStatus)}
-                </span>
-                <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold ${balPaid ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'}">
-                  Bal: ${remainingStr}
+                <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold ${isPayVerified ? 'bg-emerald-100 text-emerald-800' : (isAwaitingQr ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700')}">
+                  ${escapeHtml(paySt)}
                 </span>
               </div>
-              <p class="text-[11px] font-medium text-slate-500">${escapeHtml(b.payment_method || 'Cash on Delivery')}${meta.advanceReference ? ` • UPI Ref: ${escapeHtml(meta.advanceReference)}` : ''}</p>
+              <p class="text-[11px] font-medium text-slate-500">${escapeHtml(b.payment_method || 'Cash after service')}${meta.paymentReference ? ` • QR Ref: ${escapeHtml(meta.paymentReference)}` : ''}</p>
             </div>
           </div>
 
@@ -929,12 +1129,10 @@
             </div>
           </div>
 
-          ${status === 'Cancelled' ? `
+          ${status === 'Cancelled' && meta.cancellationReason ? `
             <div class="mb-3 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 space-y-1">
-              <p class="font-extrabold">Cancellation & Refund Review</p>
-              <p><strong>Reason:</strong> ${escapeHtml(meta.cancellationReason || 'No reason specified')}</p>
-              <p><strong>Refund Status:</strong> ${escapeHtml(meta.refundStatus || 'Non-Refundable (Policy Applies)')}</p>
-              ${meta.refundReviewNote ? `<p class="italic"><strong>Review Note:</strong> ${escapeHtml(meta.refundReviewNote)}</p>` : ''}
+              <p class="font-extrabold">Booking Cancelled</p>
+              <p><strong>Reason:</strong> ${escapeHtml(meta.cancellationReason)}</p>
             </div>
           ` : ''}
 
@@ -1004,8 +1202,7 @@
       if (!activeModalBooking) return;
 
       const meta = activeModalBooking._meta || parseBookingMeta(activeModalBooking);
-      activeModalBooking._editAdvanceStatus = meta.advanceStatus;
-      activeModalBooking._editPaymentStatus = activeModalBooking.payment_status || 'Pending';
+      activeModalBooking._editPaymentStatus = activeModalBooking.payment_status || 'Pending (Pay after service)';
 
       document.getElementById('modalTitle').textContent = `Manage Booking`;
       document.getElementById('modalBookingId').textContent = `ID: ${activeModalBooking.id} • ${activeModalBooking.customer_name}`;
@@ -1015,17 +1212,16 @@
       document.getElementById('workerPhoneInput').value = meta.workerPhone || '';
       document.getElementById('workerVerifiedCheckbox').checked = Boolean(meta.workerVerified);
 
-      document.getElementById('currentAdvanceStatusText').textContent = `Advance: ${activeModalBooking._editAdvanceStatus}`;
-      document.getElementById('currentPaymentStatusText').textContent = `Balance Status: ${activeModalBooking._editPaymentStatus}`;
+      const methodStr = `${activeModalBooking.payment_method || 'Cash after service'}${meta.paymentReference ? ` (QR Ref: ${meta.paymentReference})` : ''}`;
+      document.getElementById('currentPaymentMethodText').textContent = `Method: ${methodStr}`;
+      document.getElementById('currentPaymentStatusText').textContent = `Status: ${activeModalBooking._editPaymentStatus}`;
 
-      const refundSection = document.getElementById('refundReviewSection');
+      const cancelSection = document.getElementById('cancelReasonSection');
       if ((activeModalBooking.booking_status || '').toLowerCase() === 'cancelled' || meta.cancellationReason) {
-        refundSection.classList.remove('hidden');
+        cancelSection.classList.remove('hidden');
         document.getElementById('modalCancelReasonText').textContent = `Reason: ${meta.cancellationReason || 'Cancelled'}`;
-        document.getElementById('refundStatusSelect').value = meta.refundStatus || '';
-        document.getElementById('refundNoteInput').value = meta.refundReviewNote || '';
       } else {
-        refundSection.classList.add('hidden');
+        cancelSection.classList.add('hidden');
       }
 
       document.getElementById('actionModal').classList.remove('hidden');
@@ -1042,22 +1238,18 @@
       activeModalBooking = null;
     }
 
-    function setAdvanceStatusOption(kind) {
+    function setPaymentOption(kind) {
       if (!activeModalBooking) return;
       const now = new Date().toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-      if (kind === 'Paid') {
-        activeModalBooking._editAdvanceStatus = `Paid (₹100 Verified on ${now})`;
+      if (kind === 'QR Verified') {
+        activeModalBooking._editPaymentStatus = `QR Payment Verified & Paid (${now})`;
+      } else if (kind === 'Cash Paid') {
+        activeModalBooking._editPaymentStatus = `Paid via Cash (${now})`;
+      } else if (kind === 'Awaiting QR') {
+        activeModalBooking._editPaymentStatus = 'Awaiting QR Verification';
       } else {
-        activeModalBooking._editAdvanceStatus = 'Unpaid (₹100 Due)';
+        activeModalBooking._editPaymentStatus = 'Pending (Pay after service)';
       }
-      document.getElementById('currentAdvanceStatusText').textContent = `Advance: ${activeModalBooking._editAdvanceStatus}`;
-    }
-
-    function setPaymentOption(val) {
-      if (!activeModalBooking) return;
-      const now = new Date().toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-      const advSt = activeModalBooking._editAdvanceStatus || 'Unpaid (₹100 Due)';
-      activeModalBooking._editPaymentStatus = `Advance: ${advSt} | Balance: ${val} (${now})`;
       document.getElementById('currentPaymentStatusText').textContent = `Updated: ${activeModalBooking._editPaymentStatus}`;
     }
 
@@ -1073,22 +1265,11 @@
       const wPhone = document.getElementById('workerPhoneInput').value.trim();
       const wVerified = wName ? document.getElementById('workerVerifiedCheckbox').checked : false;
 
-      const selectedRefund = document.getElementById('refundStatusSelect').value;
-      const refundNote = document.getElementById('refundNoteInput').value.trim();
-
-      let nextAdvanceStatus = activeModalBooking._editAdvanceStatus || meta.advanceStatus;
-      if (selectedRefund && selectedRefund.toLowerCase().includes('processed')) {
-        nextAdvanceStatus = `Refunded (₹${meta.advanceAmount || 100} Returned)`;
-      }
-
       const updatedMeta = {
         ...meta,
-        advanceStatus: nextAdvanceStatus,
         workerName: wName,
         workerPhone: wPhone,
         workerVerified: wVerified,
-        refundStatus: selectedRefund || meta.refundStatus,
-        refundReviewNote: refundNote || meta.refundReviewNote,
       };
 
       const encodedInstructions = buildUpdatedInstructions(activeModalBooking.special_instructions, updatedMeta);
@@ -1125,7 +1306,7 @@
         return;
       }
 
-      const headers = ['Booking ID', 'Customer Name', 'Phone', 'Service Category', 'Service Title', 'Date', 'Time Slot', 'Area', 'Address', 'Total Amount', 'Advance Amount', 'Advance Status', 'Payment Method', 'Payment Status', 'Booking Status', 'Worker Name', 'Worker Phone', 'Worker Verified', 'Cancellation Reason', 'Refund Status', 'Created At'];
+      const headers = ['Booking ID', 'Customer Name', 'Phone', 'Service Category', 'Service Title', 'Date', 'Time Slot', 'Area', 'Address', 'Total Amount', 'Payment Method', 'QR Reference', 'Payment Status', 'Booking Status', 'Worker Name', 'Worker Phone', 'Worker Verified', 'Cancellation Reason', 'Created At'];
       
       const rows = allBookings.map(b => {
         const m = b._meta || parseBookingMeta(b);
@@ -1140,16 +1321,14 @@
           `"${b.dhule_area || ''}"`,
           `"${(b.full_address || '').replace(/"/g, '""')}"`,
           b.total_amount || 0,
-          m.advanceAmount || 100,
-          `"${(m.advanceStatus || '').replace(/"/g, '""')}"`,
           `"${b.payment_method || ''}"`,
+          `"${(m.paymentReference || '').replace(/"/g, '""')}"`,
           `"${b.payment_status || ''}"`,
           `"${b.booking_status || ''}"`,
           `"${(m.workerName || '').replace(/"/g, '""')}"`,
           `"${(m.workerPhone || '').replace(/"/g, '""')}"`,
           m.workerVerified ? 'YES' : 'NO',
           `"${(m.cancellationReason || '').replace(/"/g, '""')}"`,
-          `"${(m.refundStatus || '').replace(/"/g, '""')}"`,
           `"${b.created_at || ''}"`
         ];
       });

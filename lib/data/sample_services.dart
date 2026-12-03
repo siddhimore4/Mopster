@@ -9,6 +9,10 @@ import '../models/service_item.dart';
 class SampleServices {
   static final Map<String, Map<String, dynamic>> _cloudOverrides = {};
 
+  /// Notifies customer UI screens whenever owner updates service prices in Supabase.
+  static final ValueNotifier<int> pricingVersion = ValueNotifier<int>(0);
+  static RealtimeChannel? _servicesRealtimeChannel;
+
   static const List<ServiceItem> _baseServices = [
     // ==========================================
     // 1. CLEANING SERVICES (Dhule Home Services)
@@ -360,33 +364,61 @@ class SampleServices {
     ),
   ];
 
-  /// All configured services, applying any live owner pricing overrides from Supabase
-  /// (never importing fake ratings or review counts).
+  static const Set<String> ownerEditablePriceIds = {
+    'car_wash_external',
+    'car_wash_deep',
+    'solar_cleaning',
+  };
+
+  /// All configured services, applying live owner pricing overrides for configurable
+  /// services (Car Washing External/Deep Cleaning and Solar Cleaning) without changing
+  /// other service prices or importing fake ratings.
   static List<ServiceItem> get allServices {
     if (_cloudOverrides.isEmpty) return _baseServices;
     return _baseServices.map((s) {
       final override = _cloudOverrides[s.id];
       if (override == null) return s;
-      final cloudPrice = (override['base_price'] as num?)?.toDouble();
+      // Strictly preserve existing prices for Home Cleaning and Gardening
+      final double resolvedPrice = ownerEditablePriceIds.contains(s.id)
+          ? ((override['base_price'] as num?)?.toDouble() ?? s.basePrice)
+          : s.basePrice;
       final cloudDesc = override['short_description'] as String?;
       final cloudFull = override['full_description'] as String?;
       final cloudDuration = override['duration'] as String?;
       return s.copyWith(
-        basePrice: (cloudPrice != null && cloudPrice > 0) ? cloudPrice : s.basePrice,
-        shortDescription:
-            (cloudDesc != null && cloudDesc.trim().isNotEmpty) ? cloudDesc : s.shortDescription,
-        fullDescription:
-            (cloudFull != null && cloudFull.trim().isNotEmpty) ? cloudFull : s.fullDescription,
-        duration: (cloudDuration != null && cloudDuration.trim().isNotEmpty)
-            ? cloudDuration
-            : s.duration,
+        basePrice: resolvedPrice,
+        shortDescription: (cloudDesc != null && cloudDesc.trim().isNotEmpty)
+            ? cloudDesc
+            : s.shortDescription,
+        fullDescription: (cloudFull != null && cloudFull.trim().isNotEmpty)
+            ? cloudFull
+            : s.fullDescription,
+        duration:
+            (cloudDuration != null && cloudDuration.trim().isNotEmpty)
+                ? cloudDuration
+                : s.duration,
       );
     }).toList();
   }
 
-  /// Fetch owner-configured service rates/descriptions from Supabase `services` table.
-  /// Strictly ignores `rating` and `review_count` columns on `services` so fake seed
-  /// scores can never leak into the UI.
+  /// Apply an immediate in-memory price override (e.g. right after owner updates or in tests)
+  static void setLocalPriceOverride(String serviceId, double newPrice) {
+    if (!ownerEditablePriceIds.contains(serviceId)) return;
+    _cloudOverrides[serviceId] = {
+      ...(_cloudOverrides[serviceId] ?? {}),
+      'id': serviceId,
+      'base_price': newPrice,
+    };
+    pricingVersion.value++;
+  }
+
+  static void clearPriceOverrides() {
+    _cloudOverrides.clear();
+    pricingVersion.value++;
+  }
+
+  /// Fetch owner-configured service rates from Supabase `services` table
+  /// and subscribe to live updates. Strictly ignores `rating` and `review_count`.
   static Future<void> syncFromCloud() async {
     try {
       final supabase = Supabase.instance.client;
@@ -394,17 +426,40 @@ class SampleServices {
           .from('services')
           .select('id, base_price, duration, short_description, full_description');
       final list = res as List<dynamic>;
+      bool changed = false;
       for (final row in list) {
         if (row is Map<String, dynamic>) {
           final id = row['id']?.toString();
           if (id != null && id.isNotEmpty) {
             _cloudOverrides[id] = row;
+            changed = true;
           }
         }
       }
+      if (changed) {
+        pricingVersion.value++;
+      }
+      _setupRealtimeSubscription();
     } catch (e) {
       debugPrint('Note: Service pricing cloud sync skipped: $e');
     }
+  }
+
+  static void _setupRealtimeSubscription() {
+    if (_servicesRealtimeChannel != null) return;
+    try {
+      final supabase = Supabase.instance.client;
+      _servicesRealtimeChannel = supabase.channel('public_services_pricing_sync')
+        ..onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'services',
+          callback: (payload) {
+            syncFromCloud();
+          },
+        )
+        ..subscribe();
+    } catch (_) {}
   }
 
   /// Get cleaning services only
